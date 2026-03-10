@@ -1,0 +1,68 @@
+# ── Personal / local config ──────────────────────────────────────────────────
+# These files are machine-specific or contain credentials — never commit them.
+workspace/
+.claude/user-profile.local.json
+.claude/user-memory.local.md
+.claude/mcp-server-config.local.json
+.claude/team-roster.local.json
+.claude/settings.local.json
+
+# ── macOS ─────────────────────────────────────────────────────────────────────
+.DS_Store
+
+# ── Python ────────────────────────────────────────────────────────────────────
+ui/.venv/
+ui/__pycache__/
+agents/__pycache__/
+agents/**/__pycache__/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/settings.json
+*.code-workspace
+
+# ── Node / scripts ────────────────────────────────────────────────────────────
+# Installed by `npm install` in .claude/scripts/ — never commit
+.claude/scripts/node_modules/
+.claude/scripts/package-lock.json
+
+# ── MCP configuration ─────────────────────────────────────────────────────────
+# Contains absolute paths and personal credentials — copy from .mcp.json.template
+.mcp.json
+
+# ── Session cookies / tokens ──────────────────────────────────────────────────
+**/session_cookies.json
+**/*.cookies.json
+.claude/scripts/cron/.mcp-health-history.json
+.claude/scripts/cron/.mcp-warn-suppress.json
+
+# ── Test execution results ────────────────────────────────────────────────────
+# Per-user run data — not committed (use /export-catalog to share results)
+workspace/test-results/
+
+# ── Cron runtime files ────────────────────────────────────────────────────────
+# Job store, tick lock, and output — all per-machine
+.claude/scripts/cron/jobs.json
+.claude/scripts/cron/.tick.lock
+.claude/scripts/.skills-snapshot.json
+workspace/cron-output/
+
+# ── Session state ─────────────────────────────────────────────────────────────
+.claude/recaps.local.json
+.claude/routines.local.json
+
+# ── Personalisation engine ────────────────────────────────────────────────────
+.claude/scripts/cron/.nudge-state.json
+.claude/scripts/.struggle-log.json
+.claude/scripts/.learned-patterns.json
+
+# ── Agent runtime ─────────────────────────────────────────────────────────────
+workspace/.agent_memory.db
+workspace/.agent_memory_test.db
+workspace/.agent_checkpoints.db
+workspace/.audit.log
+workspace/.analytics-snapshot.json
