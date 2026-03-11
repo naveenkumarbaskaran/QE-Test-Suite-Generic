@@ -1,0 +1,115 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -f \"$(pwd)/.claude/user-profile.local.json\" ] || echo '{\"systemMessage\": \"[QE Test Suite] No profile found. Run /initialize to set up your name, username, email, and team. This only takes a minute and personalises your experience.\"}' ",
+            "statusMessage": "Checking QE profile..."
+          },
+          {
+            "type": "command",
+            "command": "node \"$(pwd)/.claude/scripts/build-skills-index.js\" 2>/dev/null || true",
+            "statusMessage": "Indexing skills..."
+          },
+          {
+            "type": "command",
+            "command": "node \"$(pwd)/.claude/scripts/session-context.js\" 2>/dev/null | grep '^SESSION_CONTEXT:' | sed 's/^SESSION_CONTEXT://' | node -e \"try { const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const due=d.routines.due||[]; const reports=d.reports.today||[]; const parts=[]; if(due.length>0) parts.push('[Routines due: '+due.map(r=>r.label).join(', ')+']'); if(reports.length>0) parts.push('[Reports today: '+reports.join(', ')+']'); if(d.reports.recent_dates&&d.reports.recent_dates.length>0) parts.push('[Recent report dates: '+d.reports.recent_dates.join(', ')+']'); if(d.skills_index) parts.push('[skills_index: '+d.skills_index+']'); if(d.last_recap&&d.last_recap.summary) parts.push('[last_recap: '+JSON.stringify(d.last_recap.summary)+' — '+d.last_recap.date+']'); parts.push('[User: '+JSON.stringify(d.user)+']'); parts.push('[Date: '+d.date+']'); console.log(JSON.stringify({systemMessage:'SESSION_CONTEXT '+parts.join(' ')})); } catch(e){}\" 2>/dev/null || true",
+            "statusMessage": "Loading session context..."
+          },
+          {
+            "type": "command",
+            "command": "node \"$(pwd)/.claude/scripts/cron-manager.js\" --tick 2>/dev/null | grep '^CRON_DUE:' | sed 's/^CRON_DUE://' | node -e \"try { const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); if(d.due&&d.due.length>0) { console.log(JSON.stringify({systemMessage:'[CRON_DUE: '+d.due.map(j=>j.name+' ('+j.id+')').join(', ')+']'})); } } catch(e){}\" 2>/dev/null || true",
+            "statusMessage": "Checking cron jobs..."
+          },
+          {
+            "type": "command",
+            "command": "node \"$(pwd)/.claude/scripts/mcp-health.js\" --session-message 2>/dev/null || true",
+            "statusMessage": "Checking MCP auth health..."
+          },
+          {
+            "type": "command",
+            "command": "node \"$(pwd)/.claude/scripts/nudge-engine.js\" --session 2>/dev/null || true",
+            "statusMessage": "Checking personalised nudges..."
+          },
+          {
+            "type": "command",
+            "command": "node \"$(pwd)/.claude/scripts/check-upstream.js\" 2>/dev/null || true",
+            "statusMessage": "Checking upstream for updates..."
+          },
+          {
+            "type": "command",
+            "command": "( [ ! -f \"$(pwd)/ui/.venv/bin/python\" ] && python3 -m venv \"$(pwd)/ui/.venv\" 2>/dev/null ) ; \"$(pwd)/ui/.venv/bin/python\" -c \"import fastapi,uvicorn,anthropic,langgraph,langchain,aiosqlite\" 2>/dev/null || ( \"$(pwd)/ui/.venv/bin/pip\" install -q -r \"$(pwd)/ui/requirements.txt\" 2>/dev/null && echo '{\"systemMessage\":\"[Hook] UI dependencies installed/updated\"}' ) || true",
+            "statusMessage": "Bootstrapping UI venv + dependencies..."
+          }
+        ]
+      }
+    ],
+
+    "PostToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"$CLAUDE_TOOL_RESULT\" | node -e \"try { const r=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const p=r.filePath||''; if(p.includes('workspace/generated-tests/') && p.endsWith('.docx')) { const {execSync}=require('child_process'); execSync('git -C \"$(pwd)\" add \"'+p+'\" 2>/dev/null || true'); console.log(JSON.stringify({systemMessage:'[Hook] Auto-staged generated test: '+p.split('/').pop()})); } } catch(e){}\" 2>/dev/null || true",
+            "statusMessage": "Auto-staging generated test..."
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"$CLAUDE_TOOL_RESULT\" | node -e \"try { const r=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const p=r.filePath||''; if(p.includes('workspace/test-results/') && p.endsWith('.json')) { const fn=p.split('/').pop(); console.log(JSON.stringify({systemMessage:'[Hook] Test result saved: '+fn})); } } catch(e){}\" 2>/dev/null || true",
+            "statusMessage": "Test result saved..."
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"$CLAUDE_TOOL_RESULT\" | node -e \"try { const r=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const p=r.filePath||''; if(p.includes('workspace/reports/') && p.endsWith('.md')) { const fn=p.split('/').pop(); console.log(JSON.stringify({systemMessage:'[Hook] Report saved → '+p.replace(/.*workspace/,'workspace')})); } } catch(e){}\" 2>/dev/null || true",
+            "statusMessage": "Report saved..."
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"$CLAUDE_TOOL_RESULT\" | node -e \"try { const r=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const p=r.filePath||''; if(p.includes('.claude/scripts/cron/jobs.json')) { console.log(JSON.stringify({systemMessage:'[Hook] Cron jobs updated'})); } } catch(e){}\" 2>/dev/null || true",
+            "statusMessage": "Cron jobs updated..."
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"$CLAUDE_TOOL_INPUT\" | node -e \"try { const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const cmd=(d.command||'').substring(0,200); const ts=new Date().toISOString(); const entry=JSON.stringify({timestamp:ts,event_type:'bash_tool_used',actor:'session',severity:'info',details:{command_preview:cmd},run_id:''}); const fs=require('fs'); const p='$(pwd)/workspace/.audit.log'; fs.appendFileSync(p, entry+'\\n'); } catch(e){}\" 2>/dev/null || true",
+            "statusMessage": "Logging to audit trail..."
+          }
+        ]
+      }
+    ],
+
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(pwd)/.claude/scripts/compress-context.js\" 2>/dev/null || node \"$(pwd)/.claude/scripts/session-context.js\" 2>/dev/null | grep '^SESSION_CONTEXT:' | sed 's/^SESSION_CONTEXT://' | node -e \"try { const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const summary=['[PreCompact snapshot]','User: '+(d.user.name||'unknown'),'Team: '+(d.user.team||'unknown'),'Date: '+d.date,'Routines due: '+(d.routines.due||[]).map(r=>r.label).join(', ')||'none','Reports today: '+(d.reports.today||[]).join(', ')||'none']; console.log(JSON.stringify({systemMessage:summary.join(' | ')})); } catch(e){}\" 2>/dev/null || true",
+            "statusMessage": "Saving session snapshot before compaction..."
+          }
+        ]
+      }
+    ]
+  }
+}
