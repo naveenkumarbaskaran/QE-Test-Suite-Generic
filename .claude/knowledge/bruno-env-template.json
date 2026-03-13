@@ -1,0 +1,39 @@
+{
+  "_comment": "Bruno environment template — copy this file and rename to your environment (e.g. dev.bru format uses key-value pairs, not JSON — this is a reference only)",
+  "_usage": "Create actual environment files as .bru format in workspace/bruno-collections/<collection>/environments/",
+  "environments": {
+    "dev": {
+      "BASE_URL": "https://api.dev.example.com",
+      "API_VERSION": "v1",
+      "API_USER": "api_test_user",
+      "_note_password": "Never store password here — pass via --env-var API_PASS=<value> at runtime"
+    },
+    "staging": {
+      "BASE_URL": "https://api.staging.example.com",
+      "API_VERSION": "v1",
+      "API_USER": "api_test_user",
+      "_note_password": "Never store password here — pass via --env-var API_PASS=<value> at runtime"
+    },
+    "uat": {
+      "BASE_URL": "https://api.uat.example.com",
+      "API_VERSION": "v1",
+      "API_USER": "api_test_user",
+      "_note_password": "Never store password here — pass via --env-var API_PASS=<value> at runtime"
+    }
+  },
+  "common_variables": {
+    "ORDER_ID": "carry-forward from Create Order response",
+    "CUSTOMER_ID": "CUST-001",
+    "PRODUCT_SKU": "SKU-WIDGET-001"
+  },
+  "bru_env_format_example": {
+    "_note": "Actual .bru environment files use this format (not JSON)",
+    "example": [
+      "vars {",
+      "  BASE_URL: https://api.dev.example.com",
+      "  API_VERSION: v1",
+      "  API_USER: api_test_user",
+      "}"
+    ]
+  }
+}
