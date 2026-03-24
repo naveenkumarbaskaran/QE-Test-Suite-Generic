@@ -1,0 +1,18 @@
+{
+  "name": "qe-test-suite-scripts",
+  "version": "1.0.0",
+  "description": "Node.js scripts for documentation fetching, knowledge building, and QE automation",
+  "main": "fetch-url.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": ["qe", "test-suite", "automation"],
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "puppeteer": "^24.4.0"
+  }
+}
