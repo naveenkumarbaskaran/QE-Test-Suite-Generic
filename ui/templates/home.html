@@ -1,0 +1,374 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — QE Test Suite{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<style>
+  .kpi-skeleton {
+    height: 20px; border-radius: 4px;
+    background: linear-gradient(90deg, var(--surface-2) 25%, var(--border) 50%, var(--surface-2) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.2s infinite;
+  }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+
+  .quick-launch { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+  .quick-launch a {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 14px; border-radius: var(--r-sm);
+    background: var(--surface); border: 1px solid var(--border);
+    font-size: 13px; color: var(--text-2); text-decoration: none;
+    font-weight: 500; transition: all .15s;
+  }
+  .quick-launch a:hover { border-color: var(--primary-blue); color: var(--primary-blue); background: var(--primary-blue-dim); }
+  .quick-launch a.primary { background: var(--primary-blue); color: #fff; border-color: var(--primary-blue); }
+  .quick-launch a.primary:hover { background: var(--primary-blue-light); border-color: var(--primary-blue-light); }
+
+  .ask-bar {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r); padding: 10px 16px;
+    margin-bottom: 16px; cursor: pointer; transition: border-color .15s;
+  }
+  .ask-bar:hover { border-color: var(--primary-blue); }
+  .ask-bar-icon { font-size: 18px; flex-shrink: 0; }
+  .ask-bar-text { flex: 1; font-size: 13px; color: var(--text-3); }
+  .ask-bar-hint {
+    font-size: 11px; color: var(--text-3);
+    border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px;
+    flex-shrink: 0;
+  }
+</style>
+
+<!-- Ask Quinn bar -->
+<a href="/agent" class="ask-bar" style="text-decoration:none">
+  <span class="ask-bar-icon">
+    <svg width="15" height="15" viewBox="0 0 32 32" fill="none"><path d="M16 1 Q19 12 16 16 Q13 12 16 1Z" fill="#F5A623"/><path d="M31 16 Q20 19 16 16 Q20 13 31 16Z" fill="#F5A623"/><path d="M16 31 Q13 20 16 16 Q19 20 16 31Z" fill="#F5A623"/><path d="M1 16 Q12 13 16 16 Q12 19 1 16Z" fill="#F5A623"/></svg>
+  </span>
+  <span class="ask-bar-text">Ask Quinn anything — or type a skill like /generate-test, /coverage-gap, /whats-next…</span>
+  <span class="ask-bar-hint">↵ Enter</span>
+</a>
+
+<!-- Background refresh notice -->
+<div id="refresh-notice" style="display:flex;align-items:center;gap:6px;margin-bottom:10px;font-size:11px;color:var(--text-2);opacity:.75;transition:opacity .4s,color .3s">
+  <span id="refresh-dot" style="width:7px;height:7px;border-radius:50%;background:var(--pass-green);flex-shrink:0;display:inline-block;transition:background .3s"></span>
+  <span id="refresh-notice-text">Metrics auto-refresh · background</span>
+</div>
+
+<!-- KPIs -->
+<div class="kpi-row">
+  <div class="kpi-card">
+    <div class="kpi-num">{{ total_tests }}</div>
+    <div class="kpi-label">Test Cases</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-num {% if green_cells < 8 %}color-warn{% elif green_cells >= 12 %}color-pass{% endif %}">
+      {{ green_cells }}/{{ total_cells }}
+    </div>
+    <div class="kpi-label">Coverage Cells</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-num {% if open_gaps > 0 %}color-fail{% else %}color-pass{% endif %}">
+      {{ open_gaps }}
+    </div>
+    <div class="kpi-label">Coverage Gaps</div>
+  </div>
+  <div class="kpi-card">
+    {% if overall_pass is not none %}
+    <div class="kpi-num {% if overall_pass < 70 %}color-fail{% elif overall_pass >= 90 %}color-pass{% else %}color-warn{% endif %}">
+      {{ overall_pass }}%
+    </div>
+    {% else %}
+    <div class="kpi-num color-warn">—</div>
+    {% endif %}
+    <div class="kpi-label">Pass Rate</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-num" style="font-size:16px;margin-top:6px">{{ last_run_date }}</div>
+    <div class="kpi-label">Last Run</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-num">{{ total_skills }}</div>
+    <div class="kpi-label">Skills</div>
+  </div>
+</div>
+
+<!-- Quick launch -->
+<div class="quick-launch">
+  <a href="/generate" class="primary">
+    <span class="ql-icon">✦</span> Generate Test
+  </a>
+  <a href="/e2e">
+    <span class="ql-icon">⇄</span> E2E Scenario
+  </a>
+  <a href="/log">
+    <span class="ql-icon">✎</span> Log Run
+  </a>
+  <a href="/coverage">
+    <span class="ql-icon">◼</span> Coverage Gap
+  </a>
+  <a href="/catalog">
+    <span class="ql-icon">📋</span> Browse Catalog
+  </a>
+  <a href="/bruno">
+    <span class="ql-icon">⚙</span> Run Bruno
+  </a>
+  <a href="/skills">
+    <span class="ql-icon">⚡</span> All Skills
+  </a>
+  <a href="/chat">
+    <span class="ql-icon">💬</span> Chat
+  </a>
+</div>
+
+<!-- 2-column dashboard -->
+<div class="dash-grid">
+
+  <!-- Coverage mini-map -->
+  <div class="card">
+    <div class="card-title">Coverage Map <a href="/coverage" style="font-weight:400;float:right;font-size:11px;color:var(--primary-blue);text-decoration:none">Full view →</a></div>
+    <table class="coverage-grid" style="width:100%;font-size:12px">
+      <thead>
+        <tr>
+          <th style="text-align:left">Order Type</th>
+          {% for r in roles %}
+          <th>{{ role_labels[r][:5] }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for ot, label in order_types.items() %}
+        <tr>
+          <td style="font-weight:600">
+            <span class="badge badge-ot" style="font-size:10px">{{ ot }}</span>
+            <span style="margin-left:4px;color:var(--text-2);font-size:11px">{{ label }}</span>
+          </td>
+          {% for r in roles %}
+          <td class="{% if cov.grid[ot][r] %}cell-covered{% else %}cell-gap{% endif %}"
+              title="{{ ot }} × {{ role_labels[r] }}{% if cov.grid[ot][r] %}: {{ cov.grid[ot][r]|join(', ') }}{% endif %}">
+            {% if cov.grid[ot][r] %}{{ cov.grid[ot][r]|length }}✓{% else %}–{% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div style="margin-top:10px;font-size:11px;color:var(--text-3)">
+      <span style="color:var(--pass-green);font-weight:600">{{ green_cells }}</span> covered ·
+      <span style="color:var(--fail-red);font-weight:600">{{ open_gaps }}</span> gaps
+    </div>
+  </div>
+
+  <!-- Recent activity -->
+  <div class="card">
+    <div class="card-title">Recent Runs <a href="/runs" style="font-weight:400;float:right;font-size:11px;color:var(--primary-blue);text-decoration:none">All runs →</a></div>
+    {% if recent_runs %}
+    <div class="activity-feed">
+      {% for r in recent_runs %}
+      {% set o = r.get('overall','') %}
+      <a href="/catalog/{{ r.get('test_id','') }}" class="activity-item" style="text-decoration:none">
+        <span class="activity-dot
+          {% if o == 'PASS' %}activity-dot-pass
+          {% elif o == 'FAIL' %}activity-dot-fail
+          {% else %}activity-dot-blocked{% endif %}">
+        </span>
+        <span class="activity-text">
+          <strong>{{ r.get('test_id','?') }}</strong>
+          <span style="color:var(--text-3)"> · {{ r.pass_rate }}%</span>
+        </span>
+        <span class="activity-time">{{ r.get('run_date','') }}</span>
+        <span class="badge
+          {% if o == 'PASS' %}badge-pass{% elif o == 'FAIL' %}badge-fail{% else %}badge-blocked{% endif %}"
+          style="font-size:10px">{{ o or '—' }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p style="color:var(--text-3);font-size:13px;margin:0">
+      No runs yet. <a href="/log">Log a test run</a> to see activity here.
+    </p>
+    {% endif %}
+  </div>
+
+  <!-- Open notes -->
+  <div class="card">
+    <div class="card-title">
+      Open Notes
+      <a href="/notes" style="font-weight:400;float:right;font-size:11px;color:var(--primary-blue);text-decoration:none">All notes →</a>
+    </div>
+    {% if open_notes %}
+    <div style="display:flex;flex-direction:column;gap:6px">
+      {% for n in open_notes %}
+      <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--text-3);font-size:11px;margin-top:2px;white-space:nowrap">
+          {% if n.due %}<span class="note-due {% if n.due < '2026-04-13' %}overdue{% endif %}">⏰ {{ n.due }}</span>{% else %}{{ n.date }}{% endif %}
+        </span>
+        <span style="font-size:13px;color:var(--text);flex:1">{{ n.text[:80] }}{% if n.text|length > 80 %}…{% endif %}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p style="color:var(--text-3);font-size:13px;margin:0">
+      No open notes. <a href="/notes">Add a note</a> or use <code>/quick-note</code>.
+    </p>
+    {% endif %}
+  </div>
+
+  <!-- Focus -->
+  <div class="card">
+    <div class="card-title">Session Focus</div>
+    <div id="focus-panel" style="font-size:13px;color:var(--text-3)">Loading…</div>
+    <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+      <a href="/chat?msg=%2Ffocus-mode" class="btn btn-secondary btn-sm">Set focus</a>
+      <a href="/chat?msg=%2Fwhats-next" class="btn btn-primary btn-sm">What's next?</a>
+      <button id="clear-focus-btn" class="btn btn-sm" style="display:none;background:transparent;border:1px solid var(--border);color:var(--text-3);cursor:pointer" onclick="clearFocus()">✕ Clear</button>
+    </div>
+  </div>
+
+</div><!-- /dash-grid -->
+
+<script>
+(async function(){
+  try {
+    const f = await fetch('/api/focus').then(r=>r.json());
+    const panel = document.getElementById('focus-panel');
+    const clearBtn = document.getElementById('clear-focus-btn');
+    if (f && (f.order_type || f.object)) {
+      const ot    = f.order_type || f.object || '';
+      const scene = f.scenario || f.feature || '';
+      const plant = f.plant || '';
+      panel.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          ${ot ? `<span class="badge badge-ot" style="font-size:12px">${ot}</span>` : ''}
+          ${scene ? `<span class="phase-chip">${scene}</span>` : ''}
+          ${plant ? `<span class="phase-chip">Plant ${plant}</span>` : ''}
+        </div>
+        <div style="font-size:12px;color:var(--text-3)">Set ${f.set_at || ''}</div>
+      `;
+      if (clearBtn) clearBtn.style.display = 'inline-flex';
+    } else {
+      panel.innerHTML = `<span style="color:var(--text-3)">No focus set. Use /focus-mode standard to pin a context.</span>`;
+      if (clearBtn) clearBtn.style.display = 'none';
+    }
+  } catch(e) {
+    document.getElementById('focus-panel').textContent = 'Focus file not found.';
+  }
+})();
+
+async function clearFocus() {
+  const btn = document.getElementById('clear-focus-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Clearing…'; }
+  try {
+    await fetch('/api/focus', { method: 'DELETE' });
+    document.getElementById('focus-panel').innerHTML =
+      `<span style="color:var(--text-3)">No focus set. Use /focus-mode standard to pin a context.</span>`;
+    if (btn) btn.style.display = 'none';
+  } catch(e) {
+    if (btn) { btn.disabled = false; btn.textContent = '✕ Clear'; }
+  }
+}
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ── Snapshot of previous values for diff ──────────────────────────────────────
+let _prevDash = null;
+
+// ── Refresh notice helpers ─────────────────────────────────────────────────────
+function _flashRefreshNotice(success) {
+  const notice = document.getElementById('refresh-notice');
+  const dot    = document.getElementById('refresh-dot');
+  const text   = document.getElementById('refresh-notice-text');
+  if (!notice) return;
+  const now = new Date();
+  const ts  = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
+  if (success) {
+    if (text) text.textContent = 'Updated ' + ts;
+    if (dot)  dot.style.background = 'var(--pass-green)';
+  } else {
+    if (text) text.textContent = 'Update failed — server offline?';
+    if (dot)  dot.style.background = 'var(--fail-red)';
+  }
+  notice.style.opacity = '1';
+  clearTimeout(notice._fadeTimer);
+  notice._fadeTimer = setTimeout(() => {
+    if (text) text.textContent = 'Metrics auto-refresh · background';
+    notice.style.opacity = '.75';
+  }, 2200);
+}
+
+function diffAndNotify(prev, next) {
+  if (!prev) {
+    const alreadyNotified = sessionStorage.getItem('eam_test_dash_loaded');
+    if (!alreadyNotified) {
+      sessionStorage.setItem('eam_test_dash_loaded', '1');
+      const summary = [];
+      if (next.reports_today > 0)               summary.push(`📊 ${next.reports_today} report${next.reports_today > 1 ? 's' : ''} today`);
+      if (next.overdue_notes > 0)               summary.push(`⚠ ${next.overdue_notes} overdue note${next.overdue_notes > 1 ? 's' : ''}`);
+      if ((next.due_routines?.length ?? 0) > 0) summary.push(`🔄 ${next.due_routines.length} routine${next.due_routines.length > 1 ? 's' : ''} due`);
+      if (summary.length && typeof pushNotification === 'function') {
+        pushNotification('Dashboard ready', summary.join(' · '), null);
+      }
+    }
+    return;
+  }
+
+  const changes = [];
+  if (next.reports_today > prev.reports_today) {
+    const diff = next.reports_today - prev.reports_today;
+    const latest = next.recent_reports?.[0];
+    const name = latest ? latest.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ') : 'report';
+    changes.push(`📊 ${diff} new report${diff > 1 ? 's' : ''} — ${name}`);
+  }
+  if (next.open_notes > prev.open_notes) {
+    changes.push(`📌 ${next.open_notes - prev.open_notes} new note${next.open_notes - prev.open_notes > 1 ? 's' : ''} added`);
+  } else if (next.open_notes < prev.open_notes) {
+    changes.push(`✓ ${prev.open_notes - next.open_notes} note${prev.open_notes - next.open_notes > 1 ? 's' : ''} completed`);
+  }
+  if (next.overdue_notes > prev.overdue_notes) {
+    const diff = next.overdue_notes - prev.overdue_notes;
+    changes.push(`⚠ ${diff} note${diff > 1 ? 's' : ''} now overdue`);
+  }
+  const prevDue = new Set(prev.due_routines || []);
+  const newlyDue = (next.due_routines || []).filter(r => !prevDue.has(r));
+  if (newlyDue.length) {
+    changes.push(`🔄 Routine${newlyDue.length > 1 ? 's' : ''} due: ${newlyDue.join(', ')}`);
+  }
+  if (changes.length && typeof pushNotification === 'function') {
+    pushNotification('Dashboard updated', changes.join(' · '), null);
+  }
+}
+
+// ── Main refresh function (exported globally) ──────────────────────────────────
+window.refreshDashboard = async function(silent) {
+  try {
+    const d = await fetch('/api/dashboard').then(r => r.json());
+    diffAndNotify(_prevDash, d);
+    _prevDash = d;
+    _flashRefreshNotice(true);
+  } catch(e) {
+    _flashRefreshNotice(false);
+  }
+};
+
+// Initial poll
+refreshDashboard(false);
+
+// Configurable polling — read interval from profile, default 30 s
+let _dashIntervalSecs = 30;
+(async function startPolling() {
+  try {
+    const p = await fetch('/api/profile').then(r => r.json());
+    const v = parseInt(p.dashboard_refresh_secs);
+    if (v >= 30 && v <= 300) _dashIntervalSecs = v;
+  } catch(e) {}
+  setInterval(() => refreshDashboard(true), _dashIntervalSecs * 1000);
+})();
+
+// Also refresh when the tab becomes visible
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshDashboard(true);
+});
+</script>
+{% endblock %}

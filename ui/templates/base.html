@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}QE Test Suite{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <!-- SAP Horizon: Inter as 72-font substitute (closest open match) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- ── Sidebar ──────────────────────────────────────────── -->
+  <aside class="sidebar">
+
+    <div class="sidebar-logo">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+        <rect width="28" height="28" rx="7" fill="#1F497D"/>
+        <path d="M7 14h14M14 7v14" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="14" cy="14" r="4" stroke="#58a6ff" stroke-width="1.5" fill="none"/>
+      </svg>
+      <div>
+        <div class="sidebar-logo-text">QE Test Suite</div>
+        <div class="sidebar-logo-sub">QE Test Suite</div>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="sidebar-section">Workspace</div>
+
+      <a href="/"          {% if active == 'home'      %}class="active"{% endif %}>
+        <span class="nav-icon">⬡</span> Dashboard
+      </a>
+      <a href="/skills"    {% if active == 'skills'    %}class="active"{% endif %}>
+        <span class="nav-icon">⚡</span> Skills
+      </a>
+      <a href="/notes"     {% if active == 'notes'     %}class="active"{% endif %}>
+        <span class="nav-icon">📝</span> Notes
+      </a>
+      <a href="/routines"  {% if active == 'routines'  %}class="active"{% endif %}>
+        <span class="nav-icon">🔄</span> Routines
+      </a>
+      <a href="/workspace" {% if active == 'workspace' %}class="active"{% endif %}>
+        <span class="nav-icon">📁</span> Workspace
+      </a>
+
+      <a href="/agent"    {% if active == 'agent'    %}class="active"{% endif %}>
+        <span class="nav-icon dhruv-icon">
+          <svg width="16" height="16" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <!-- top lobe -->
+            <path d="M16 1 Q19 12 16 16 Q13 12 16 1Z" fill="#F5A623"/>
+            <!-- right lobe -->
+            <path d="M31 16 Q20 19 16 16 Q20 13 31 16Z" fill="#F5A623"/>
+            <!-- bottom lobe -->
+            <path d="M16 31 Q13 20 16 16 Q19 20 16 31Z" fill="#F5A623"/>
+            <!-- left lobe -->
+            <path d="M1 16 Q12 13 16 16 Q12 19 1 16Z" fill="#F5A623"/>
+          </svg>
+        </span> Ask Quinn
+      </a>
+
+      <div class="sidebar-section">Testing</div>
+
+      <a href="/catalog"   {% if active == 'catalog'   %}class="active"{% endif %}>
+        <span class="nav-icon">📋</span> Catalog
+      </a>
+      <a href="/coverage"  {% if active == 'coverage'  %}class="active"{% endif %}>
+        <span class="nav-icon">◼</span> Coverage
+      </a>
+      <a href="/runs"      {% if active == 'runs'      %}class="active"{% endif %}>
+        <span class="nav-icon">▶</span> Test Runs
+      </a>
+      <a href="/defects"   {% if active == 'defects'   %}class="active"{% endif %}>
+        <span class="nav-icon">🐛</span> Defects
+      </a>
+      <a href="/bruno"     {% if active == 'bruno'     %}class="active"{% endif %}>
+        <span class="nav-icon">🔧</span> Bruno API
+      </a>
+
+      <div class="sidebar-section">Account</div>
+
+      <a href="/settings"   {% if active == 'settings'   %}class="active"{% endif %}>
+        <span class="nav-icon">⚙</span> Settings
+      </a>
+      <a href="/mcp-health" {% if active == 'mcp-health' %}class="active"{% endif %} id="nav-mcp-health">
+        <span class="nav-icon">🔌</span> MCP Health
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="sidebar-profile" id="sidebar-profile">
+        <div class="sidebar-avatar" id="sidebar-initials">—</div>
+        <div>
+          <div class="sidebar-user-name" id="sidebar-name">Loading…</div>
+          <div class="sidebar-user-id"   id="sidebar-id"></div>
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ── Main area ─────────────────────────────────────────── -->
+  <div class="main-area">
+
+    <!-- Top bar -->
+    <header class="topbar">
+      <div class="topbar-title">{% block page_title %}{% endblock %}</div>
+
+      <div id="topbar-focus" style="display:none" class="topbar-focus">
+        <span>🎯</span> <span id="topbar-focus-text"></span>
+      </div>
+
+      <div class="topbar-actions">
+        <a href="/chat" class="topbar-btn" style="text-decoration:none">
+          💬 Ask Claude
+        </a>
+
+        <!-- MCP health indicator -->
+        <a href="/mcp-health" id="mcp-health-dot" title="MCP server health" style="text-decoration:none;display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-3)">
+          <span id="mcp-dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--border);flex-shrink:0"></span>
+          <span id="mcp-dot-label" style="font-size:11px">MCP</span>
+        </a>
+
+        <button class="theme-toggle" onclick="toggleTheme()" title="Toggle dark/light mode">
+          <span id="theme-icon">🌙</span>
+        </button>
+
+        <!-- Bug report button -->
+        <button class="topbar-btn" id="bug-report-btn" onclick="openBugReport()" title="Report a problem">
+          🐛 Report
+        </button>
+
+        <!-- Notification bell -->
+        <div style="position:relative">
+          <button class="notif-bell" id="notif-bell" onclick="toggleNotifPanel()" title="Notifications">
+            🔔
+            <span class="notif-badge" id="notif-badge" style="display:none">0</span>
+          </button>
+          <div class="notif-panel" id="notif-panel">
+            <div class="notif-panel-header">
+              <span>Notifications</span>
+              <div class="notif-panel-header-actions">
+                <button onclick="markAllRead()">Mark all read</button>
+                <button class="btn-clear-all" onclick="clearAllNotifs()" title="Remove all notifications">Clear all</button>
+              </div>
+            </div>
+            <!-- Due routines section -->
+            <div id="notif-due-section" style="display:none;border-bottom:1px solid var(--border);padding:8px 12px 6px">
+              <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Due today</div>
+              <div id="notif-due-list"></div>
+            </div>
+            <div class="notif-list" id="notif-list">
+              <div class="notif-empty">No notifications yet</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-avatar" id="topbar-avatar">
+          <span id="topbar-initials">—</span>
+          <div class="topbar-avatar-tooltip" id="topbar-tooltip">
+            <strong id="tt-name">—</strong>
+            <small id="tt-id"></small><br>
+            <small id="tt-email"></small>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Nudge banners — shown at top of every page, auto-dismissed -->
+    <div id="nudge-banner-container" style="display:flex;flex-direction:column;gap:6px;padding:8px 16px 0;"></div>
+
+    <!-- Page content -->
+    <div class="page-content" id="page-content">
+      {% block content %}{% endblock %}
+    </div>
+
+  </div><!-- /main-area -->
+
+</div><!-- /app-shell -->
+
+<!-- ── Theme + Profile JS ────────────────────────────────────────── -->
+<script>
+// ── Theme ──────────────────────────────────────────────────────
+const THEME_KEY = 'eam-test-theme';
+function applyTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  document.getElementById('theme-icon').textContent = t === 'dark' ? '☀️' : '🌙';
+  localStorage.setItem(THEME_KEY, t);
+}
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'light';
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+(function(){
+  const saved = localStorage.getItem(THEME_KEY);
+  applyTheme(saved || 'dark');
+})();
+
+// ── Profile ────────────────────────────────────────────────────
+(async function(){
+  try {
+    const p = await fetch('/api/profile').then(r => r.json());
+    const name  = p.first_name || (p.name || '').split(' ')[0] || '?';
+    const full  = p.name  || '';
+    const iNum  = p.user_id || '';
+    const email = p.email || '';
+    const init  = (name[0] || '?').toUpperCase();
+
+    document.getElementById('sidebar-initials').textContent = init;
+    document.getElementById('sidebar-name').textContent     = full || name;
+    document.getElementById('sidebar-id').textContent       = iNum;
+    document.getElementById('topbar-initials').textContent  = init;
+    document.getElementById('tt-name').textContent  = full;
+    document.getElementById('tt-id').textContent    = iNum;
+    document.getElementById('tt-email').textContent = email;
+  } catch(e) {}
+
+  // Focus
+  try {
+    const f = await fetch('/api/focus').then(r => r.json());
+    const label = f.order_type || f.object || f.feature || '';
+    const scene = f.scenario || f.milestone || '';
+    if (label) {
+      const txt = label + (scene ? ' · ' + scene : '');
+      document.getElementById('topbar-focus-text').textContent = txt;
+      document.getElementById('topbar-focus').style.display = 'flex';
+    }
+  } catch(e) {}
+})();
+</script>
+
+{% block scripts %}{% endblock %}
+
+<!-- Toast notifications -->
+<div id="toast-container" style="position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none"></div>
+<script>
+function showToast(msg, type) {
+  const c = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  const colors = { success: '#2e7d32', error: '#c62828', info: '#1565c0', warn: '#e65100' };
+  t.style.cssText = `background:${colors[type]||colors.info};color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;pointer-events:auto;box-shadow:0 4px 12px rgba(0,0,0,.25);max-width:320px;opacity:0;transition:opacity .2s`;
+  t.textContent = msg;
+  c.appendChild(t);
+  requestAnimationFrame(() => t.style.opacity = '1');
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 220); }, 3500);
+}
+
+// ── Notification system ─────────────────────────────────────────
+const NOTIF_KEY = 'eam_test_notifications';
+
+function _loadNotifs() {
+  try { return JSON.parse(localStorage.getItem(NOTIF_KEY) || '[]'); } catch(e) { return []; }
+}
+function _saveNotifs(arr) { localStorage.setItem(NOTIF_KEY, JSON.stringify(arr.slice(-50))); }
+
+function pushNotification(title, text, sessionId) {
+  // Strip markdown formatting for clean preview
+  const clean = text
+    .replace(/^#+\s+/gm, '')          // headings
+    .replace(/\*\*(.+?)\*\*/g, '$1')   // bold
+    .replace(/\*(.+?)\*/g, '$1')       // italic
+    .replace(/`([^`]+)`/g, '$1')       // inline code
+    .replace(/^[-*]\s+/gm, '• ')       // bullets
+    .replace(/\n+/g, ' ')              // newlines → space
+    .trim()
+    .slice(0, 120);
+  const notifs = _loadNotifs();
+  notifs.push({ id: Date.now().toString(36), title, text: clean, sessionId, ts: Date.now(), read: false });
+  _saveNotifs(notifs);
+  renderNotifBell();
+  // Toast — green for completion
+  showToast('✓ ' + title, 'success');
+}
+
+function renderNotifBell() {
+  const notifs = _loadNotifs();
+  const unread = notifs.filter(n => !n.read).length;
+  const badge = document.getElementById('notif-badge');
+  if (!badge) return;
+  if (unread > 0) {
+    badge.style.display = 'flex';
+    badge.textContent = unread > 9 ? '9+' : unread;
+  } else {
+    badge.style.display = 'none';
+  }
+  renderNotifList();
+}
+
+function renderNotifList() {
+  const list = document.getElementById('notif-list');
+  if (!list) return;
+  const notifs = _loadNotifs().reverse();
+  if (!notifs.length) {
+    list.innerHTML = '<div class="notif-empty">No notifications yet</div>';
+    return;
+  }
+  const fmt = ts => {
+    const d = new Date(ts);
+    const now = new Date();
+    const diff = now - d;
+    if (diff < 60000) return 'just now';
+    if (diff < 3600000) return Math.floor(diff/60000) + 'm ago';
+    if (diff < 86400000) return d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
+    return d.toLocaleDateString();
+  };
+  list.innerHTML = notifs.map(n => `
+    <div class="notif-item ${n.read ? 'read' : 'unread'}" onclick="notifClick('${n.id}', '${n.sessionId || ''}')">
+      <div class="notif-dot"></div>
+      <div class="notif-content">
+        <div class="notif-title" style="${n.read ? 'color:var(--text-3);font-weight:500' : ''}">${n.title.replace(/</g,'&lt;')}</div>
+        <div class="notif-text">${n.text.replace(/</g,'&lt;')}</div>
+        <div class="notif-time">${fmt(n.ts)}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function notifClick(id, sessionId) {
+  const notifs = _loadNotifs();
+  const n = notifs.find(x => x.id === id);
+  if (n) n.read = true;
+  _saveNotifs(notifs);
+  renderNotifBell();
+  if (sessionId) {
+    const isAgentSession = sessionId.startsWith('agent:');
+    const targetPath = isAgentSession ? '/agent' : '/chat';
+    if (location.pathname === targetPath && typeof switchSession === 'function') {
+      switchSession(sessionId);
+    } else {
+      location.href = targetPath + '#session=' + sessionId;
+    }
+  }
+  toggleNotifPanel(false);
+}
+
+function markAllRead() {
+  const notifs = _loadNotifs().map(n => ({ ...n, read: true }));
+  _saveNotifs(notifs);
+  renderNotifBell();
+}
+
+function clearAllNotifs() {
+  _saveNotifs([]);
+  renderNotifBell();
+  toggleNotifPanel(false);
+}
+
+let _notifPanelOpen = false;
+function toggleNotifPanel(force) {
+  const panel = document.getElementById('notif-panel');
+  if (!panel) return;
+  _notifPanelOpen = force !== undefined ? force : !_notifPanelOpen;
+  panel.classList.toggle('open', _notifPanelOpen);
+  if (_notifPanelOpen) { renderNotifList(); _fetchDueRoutines(); }
+}
+
+async function _fetchDueRoutines() {
+  const section = document.getElementById('notif-due-section');
+  const list    = document.getElementById('notif-due-list');
+  if (!section || !list) return;
+  try {
+    const r = await fetch('/api/routines');
+    if (!r.ok) return;
+    const routines = await r.json();
+    const due = routines.filter(r => r.due_today && r.enabled);
+    if (!due.length) { section.style.display = 'none'; return; }
+    section.style.display = '';
+    list.innerHTML = due.map(r => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0">
+        <span style="font-size:12px;color:var(--text-1)">${r.label || r.skill}</span>
+        <a href="/routines" style="font-size:11px;color:var(--primary-blue);text-decoration:none;white-space:nowrap">▶ Run</a>
+      </div>`).join('');
+  } catch { section.style.display = 'none'; }
+}
+
+// Update bell badge to include due-routine count
+async function _updateDueBadge() {
+  try {
+    const r = await fetch('/api/routines');
+    if (!r.ok) return;
+    const routines = await r.json();
+    const dueCount = routines.filter(r => r.due_today && r.enabled).length;
+    const notifs   = _loadNotifs();
+    const unread   = notifs.filter(n => !n.read).length;
+    const total    = unread + dueCount;
+    const badge    = document.getElementById('notif-badge');
+    if (!badge) return;
+    if (total > 0) { badge.style.display = 'flex'; badge.textContent = total > 9 ? '9+' : total; }
+    else { badge.style.display = 'none'; }
+  } catch { renderNotifBell(); }
+}
+// Run on load
+_updateDueBadge();
+
+// Close panel when clicking outside
+document.addEventListener('click', e => {
+  if (!document.getElementById('notif-bell')?.contains(e.target) &&
+      !document.getElementById('notif-panel')?.contains(e.target)) {
+    toggleNotifPanel(false);
+  }
+});
+
+// ── MCP health dot ──────────────────────────────────────────────
+(async function pollMcpHealth() {
+  const dot   = document.getElementById('mcp-dot');
+  const label = document.getElementById('mcp-dot-label');
+  const nav   = document.getElementById('nav-mcp-health');
+  if (!dot) return;
+  const colors = { ok: '#2e7d32', degraded: '#e65100', down: '#c62828', unknown: 'var(--border)' };
+  async function check() {
+    try {
+      const r = await fetch('/api/mcp/health');
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      const c = colors[d.overall] || colors.unknown;
+      dot.style.background = c;
+      label.textContent = d.overall === 'ok' ? 'MCP ✓' : d.overall === 'down' ? 'MCP ✗' : 'MCP ~';
+      label.style.color = c;
+      if (nav) nav.style.color = c;
+    } catch(e) {
+      dot.style.background = colors.unknown;
+      label.textContent = 'MCP';
+    }
+  }
+  check();
+  setInterval(check, 60000); // re-check every 60 s
+})();
+
+// ── Nudge banner system ─────────────────────────────────────────
+// Polls /api/nudge, renders actionable banners at top of page.
+// Intent-aware: watches the agent input box and re-fetches with intent context.
+
+const NUDGE_STORAGE_KEY = 'eam_nudge_dismissed';
+let _nudgeLastFetch = 0;
+let _nudgeIntentTimer = null;
+
+function _loadDismissed() {
+  try { return JSON.parse(localStorage.getItem(NUDGE_STORAGE_KEY) || '{}'); } catch { return {}; }
+}
+function _saveDismissed(obj) { localStorage.setItem(NUDGE_STORAGE_KEY, JSON.stringify(obj)); }
+
+function _isDismissed(id) {
+  const d = _loadDismissed();
+  if (!d[id]) return false;
+  return new Date(d[id]) > new Date();
+}
+
+async function fetchAndRenderNudges(intent) {
+  const container = document.getElementById('nudge-banner-container');
+  if (!container) return;
+
+  const url = intent ? `/api/nudge?intent=${encodeURIComponent(intent)}` : '/api/nudge';
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return;
+    const data = await r.json();
+    const nudges = (data.nudges || []).filter(n => !_isDismissed(n.id));
+    _nudgeLastFetch = Date.now();
+    renderNudgeBanners(nudges, container);
+  } catch {}
+}
+
+function renderNudgeBanners(nudges, container) {
+  container.innerHTML = '';
+  if (!nudges.length) return;
+
+  const icons = { 1: '🔴', 2: '⚠️', 3: '💡', 4: '💡', 5: '💡' };
+  const colors = {
+    quality:   'rgba(198,40,40,0.08)',
+    workflow:  'rgba(21,101,192,0.07)',
+    knowledge: 'rgba(46,125,50,0.07)',
+    default:   'rgba(99,102,241,0.07)',
+  };
+  const borders = {
+    quality:   'rgba(198,40,40,0.25)',
+    workflow:  'rgba(21,101,192,0.2)',
+    knowledge: 'rgba(46,125,50,0.2)',
+    default:   'rgba(99,102,241,0.2)',
+  };
+
+  nudges.slice(0, 3).forEach(n => {
+    const bg  = colors[n.category] || colors.default;
+    const bdr = borders[n.category] || borders.default;
+    const icon = icons[n.priority] || '💡';
+
+    const card = document.createElement('div');
+    card.style.cssText = `display:flex;align-items:flex-start;gap:10px;padding:10px 14px;background:${bg};border:1px solid ${bdr};border-radius:8px;font-size:12.5px;line-height:1.5;animation:nudge-in .25s ease`;
+    card.dataset.nudgeId = n.id;
+
+    const left = document.createElement('div');
+    left.style.cssText = 'flex:1;min-width:0';
+    left.innerHTML = `
+      <div style="font-weight:600;color:var(--text-1);margin-bottom:2px">${icon} ${n.title.replace(/</g,'&lt;')}</div>
+      ${n.reason ? `<div style="color:var(--text-2);font-size:11.5px">${n.reason.replace(/</g,'&lt;')}</div>` : ''}
+    `;
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;align-items:center;gap:6px;flex-shrink:0;margin-top:1px';
+
+    if (n.skill) {
+      const runBtn = document.createElement('button');
+      runBtn.style.cssText = 'padding:3px 10px;background:var(--primary,#1F497D);color:#fff;border:none;border-radius:5px;font-size:11.5px;cursor:pointer;font-family:inherit;white-space:nowrap';
+      runBtn.textContent = `▶ /${n.skill}`;
+      runBtn.title = `Run /${n.skill}${n.args ? ' ' + n.args : ''}`;
+      runBtn.onclick = () => {
+        const prompt = `/${n.skill}${n.args ? ' ' + n.args : ''}`;
+        // Navigate to agent page and pre-fill, or submit if already there
+        if (location.pathname === '/agent') {
+          const ta = document.getElementById('agent-input');
+          if (ta) {
+            ta.value = prompt;
+            ta.dispatchEvent(new Event('input'));
+            ta.focus();
+            // Auto-submit
+            if (typeof submitMessage === 'function') submitMessage();
+          }
+        } else {
+          location.href = `/agent?msg=${encodeURIComponent(prompt)}`;
+        }
+        dismissNudge(n.id, card);
+      };
+      actions.appendChild(runBtn);
+    }
+
+    const dimBtn = document.createElement('button');
+    dimBtn.style.cssText = 'padding:3px 6px;background:none;border:1px solid var(--border);border-radius:5px;font-size:11px;cursor:pointer;color:var(--text-3);font-family:inherit';
+    dimBtn.textContent = '✕';
+    dimBtn.title = 'Dismiss for 24h';
+    dimBtn.onclick = () => dismissNudge(n.id, card);
+    actions.appendChild(dimBtn);
+
+    card.appendChild(left);
+    card.appendChild(actions);
+    container.appendChild(card);
+  });
+}
+
+async function dismissNudge(id, cardEl) {
+  // Optimistic UI
+  if (cardEl) { cardEl.style.opacity = '0'; cardEl.style.transition = 'opacity .2s'; setTimeout(() => cardEl.remove(), 200); }
+  // Record in localStorage + server
+  const d = _loadDismissed();
+  d[id] = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  _saveDismissed(d);
+  try { await fetch('/api/nudge/dismiss', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({id}) }); } catch {}
+}
+
+// Intent detection — watch agent input for keywords and re-fetch nudges
+function _setupIntentDetection() {
+  const intentMap = {
+    coverage: 'coverage', defect: 'quality', bug: 'quality', fail: 'quality',
+    standup: 'standup', test: 'workflow', release: 'quality', smoke: 'quality',
+    impact: 'increment-impact', tr: 'tr-impact', report: 'workflow',
+    memory: 'knowledge', knowledge: 'knowledge', assign: 'workflow',
+  };
+
+  document.addEventListener('input', e => {
+    const ta = e.target;
+    if (!ta || ta.id !== 'agent-input') return;
+    clearTimeout(_nudgeIntentTimer);
+    _nudgeIntentTimer = setTimeout(() => {
+      const val = (ta.value || '').toLowerCase();
+      if (!val || val.startsWith('/')) return; // skip skill invocations
+      for (const [kw, intent] of Object.entries(intentMap)) {
+        if (val.includes(kw)) {
+          // Only re-fetch if >2 min since last fetch to avoid spam
+          if (Date.now() - _nudgeLastFetch > 120000) {
+            fetchAndRenderNudges(intent);
+          }
+          return;
+        }
+      }
+    }, 800); // debounce 800ms
+  });
+}
+
+// Initial fetch + periodic refresh (every 30 min)
+document.addEventListener('DOMContentLoaded', () => {
+  fetchAndRenderNudges();
+  setInterval(() => fetchAndRenderNudges(), 30 * 60 * 1000);
+  _setupIntentDetection();
+});
+
+window.addEventListener('storage', e => {
+  if (e.key === NOTIF_KEY) renderNotifBell();
+  // Cross-tab dashboard refresh: chat page signals here when a skill completes
+  if (e.key === 'eam_test_dash_refresh' && typeof window.refreshDashboard === 'function') {
+    window.refreshDashboard(true);
+  }
+});
+</script>
+
+<!-- ── Bug Report Modal ──────────────────────────────────────────── -->
+<div id="bug-report-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;align-items:center;justify-content:center">
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;width:min(560px,95vw);max-height:90vh;overflow-y:auto;padding:28px 28px 24px;box-shadow:0 20px 60px rgba(0,0,0,.35)">
+
+    <!-- Header -->
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
+      <div>
+        <div style="font-size:16px;font-weight:700;color:var(--text-1)">🐛 Report a Problem</div>
+        <div style="font-size:12px;color:var(--text-3);margin-top:2px">Creates a zip bundle you can email to owner@example.com</div>
+      </div>
+      <button onclick="closeBugReport()" style="background:none;border:none;cursor:pointer;font-size:18px;color:var(--text-3);line-height:1">✕</button>
+    </div>
+
+    <!-- Mode tabs -->
+    <div style="display:flex;gap:6px;margin-bottom:18px" id="br-tabs">
+      <button class="br-tab active" onclick="setBrMode('quick')"   id="br-tab-quick">Quick report</button>
+      <button class="br-tab"        onclick="setBrMode('steps')"   id="br-tab-steps">Reproduce steps</button>
+      <button class="br-tab"        onclick="setBrMode('trace')"   id="br-tab-trace">Record trace</button>
+    </div>
+
+    <!-- Quick report mode -->
+    <div id="br-mode-quick">
+      <label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:6px">What's not working?</label>
+      <textarea id="br-description" placeholder="Describe the problem — what you expected vs. what happened…"
+        style="width:100%;box-sizing:border-box;height:110px;resize:vertical;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2,var(--bg));color:var(--text-1);font-size:13px;font-family:inherit"></textarea>
+    </div>
+
+    <!-- Reproduce steps mode -->
+    <div id="br-mode-steps" style="display:none">
+      <label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:6px">Steps to reproduce</label>
+      <textarea id="br-steps-text" placeholder="1. Go to /agent&#10;2. Type 'Check coverage gaps'&#10;3. See (no output) in bubble"
+        style="width:100%;box-sizing:border-box;height:130px;resize:vertical;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2,var(--bg));color:var(--text-1);font-size:13px;font-family:inherit"></textarea>
+      <div style="margin-top:8px">
+        <label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:4px">Expected behaviour</label>
+        <input id="br-expected" type="text" placeholder="Bubble should show the coverage gap report"
+          style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2,var(--bg));color:var(--text-1);font-size:13px;font-family:inherit">
+      </div>
+    </div>
+
+    <!-- Trace recording mode -->
+    <div id="br-mode-trace" style="display:none">
+      <div id="br-trace-idle" style="text-align:center;padding:16px 0">
+        <div style="font-size:28px;margin-bottom:8px">⏺</div>
+        <div style="font-weight:600;margin-bottom:4px;color:var(--text-1)">Record your activity</div>
+        <div style="font-size:12px;color:var(--text-3);margin-bottom:16px">Press Start, reproduce the issue, then Stop.<br>All UI events and network calls are captured.</div>
+        <button onclick="startTrace()" style="padding:9px 22px;background:#e53935;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px">⏺ Start Recording</button>
+      </div>
+      <div id="br-trace-recording" style="display:none;text-align:center;padding:16px 0">
+        <div style="display:inline-flex;align-items:center;gap:8px;background:rgba(229,57,53,.12);border:1px solid rgba(229,57,53,.35);border-radius:8px;padding:10px 18px;margin-bottom:14px">
+          <span style="width:10px;height:10px;border-radius:50%;background:#e53935;animation:br-pulse 1s infinite"></span>
+          <span style="font-weight:600;color:#e53935;font-size:13px">Recording…</span>
+          <span id="br-trace-counter" style="font-size:12px;color:var(--text-3)">0 events</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-3);margin-bottom:14px">Reproduce the problem now, then click Stop.</div>
+        <button onclick="stopTrace()" style="padding:9px 22px;background:var(--surface-2,var(--bg));color:var(--text-1);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-weight:600;font-size:13px">⏹ Stop Recording</button>
+      </div>
+      <div id="br-trace-done" style="display:none">
+        <div style="background:rgba(46,125,50,.1);border:1px solid rgba(46,125,50,.3);border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:13px;color:#2e7d32;font-weight:600">
+          ✓ Trace recorded — <span id="br-trace-event-count">0</span> events
+        </div>
+        <label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:6px">What were you trying to do?</label>
+        <textarea id="br-trace-desc" placeholder="I was trying to check coverage gaps for standard and the bubble showed (no output)"
+          style="width:100%;box-sizing:border-box;height:80px;resize:vertical;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2,var(--bg));color:var(--text-1);font-size:13px;font-family:inherit"></textarea>
+      </div>
+    </div>
+
+    <!-- Screenshot attach (all modes) -->
+    <div style="margin-top:14px">
+      <label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:6px">Screenshot <span style="font-weight:400;color:var(--text-3)">(optional — paste or attach)</span></label>
+      <div id="br-drop-zone" style="border:2px dashed var(--border);border-radius:8px;padding:14px;text-align:center;cursor:pointer;font-size:12px;color:var(--text-3);transition:border-color .15s"
+           onclick="document.getElementById('br-file-input').click()"
+           ondragover="event.preventDefault();this.style.borderColor='#1F497D'"
+           ondragleave="this.style.borderColor=''"
+           ondrop="handleBrDrop(event)">
+        <span id="br-drop-label">📎 Click to attach or drag & drop a screenshot</span>
+        <img id="br-screenshot-preview" style="display:none;max-width:100%;max-height:160px;border-radius:6px;margin-top:8px" alt="screenshot preview">
+      </div>
+      <input type="file" id="br-file-input" accept="image/*" style="display:none" onchange="handleBrFile(this.files[0])">
+    </div>
+
+    <!-- Console errors summary -->
+    <div id="br-console-summary" style="margin-top:10px;display:none">
+      <div style="font-size:12px;color:var(--text-3)">
+        <span id="br-console-count">0</span> browser console error(s) captured — will be included automatically.
+        <button onclick="document.getElementById('br-console-detail').style.display=document.getElementById('br-console-detail').style.display==='none'?'block':'none'"
+          style="background:none;border:none;color:#1F497D;cursor:pointer;font-size:12px;text-decoration:underline">view</button>
+      </div>
+      <pre id="br-console-detail" style="display:none;font-size:11px;background:var(--surface-2,var(--bg));padding:8px;border-radius:6px;margin-top:4px;overflow:auto;max-height:100px;color:var(--text-2)"></pre>
+    </div>
+
+    <!-- Footer buttons -->
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
+      <button onclick="closeBugReport()" style="padding:8px 18px;background:var(--surface-2,var(--bg));color:var(--text-1);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px">Cancel</button>
+      <button onclick="submitBugReport()" id="br-submit-btn" style="padding:8px 18px;background:#1F497D;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px">
+        📦 Download Report Zip
+      </button>
+    </div>
+
+    <div id="br-status" style="margin-top:10px;font-size:12px;color:var(--text-3);text-align:center;display:none"></div>
+  </div>
+</div>
+
+<style>
+.br-tab {
+  padding: 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-2);
+  font-family: inherit;
+  transition: background .15s, color .15s;
+}
+.br-tab.active {
+  background: #1F497D;
+  color: #fff;
+  border-color: #1F497D;
+}
+@keyframes br-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.3; }
+}
+@keyframes nudge-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+</style>
+
+<script>
+// ── Console error ring buffer ──────────────────────────────────────
+const _BR_MAX_ERRORS = 50;
+const _brErrors = [];
+
+(function() {
+  const origError = console.error.bind(console);
+  console.error = function(...args) {
+    _brErrors.push({ message: args.map(String).join(' '), source: 'console.error', lineno: '', ts: Date.now() });
+    if (_brErrors.length > _BR_MAX_ERRORS) _brErrors.shift();
+    origError(...args);
+  };
+  window.addEventListener('error', e => {
+    _brErrors.push({ message: e.message, source: e.filename || location.pathname, lineno: e.lineno || '', ts: Date.now() });
+    if (_brErrors.length > _BR_MAX_ERRORS) _brErrors.shift();
+  });
+  window.addEventListener('unhandledrejection', e => {
+    _brErrors.push({ message: String(e.reason), source: 'Promise', lineno: '', ts: Date.now() });
+    if (_brErrors.length > _BR_MAX_ERRORS) _brErrors.shift();
+  });
+})();
+
+// ── Trace recording ────────────────────────────────────────────────
+let _brTraceEvents = [];
+let _brTraceRecording = false;
+let _brTraceObserver = null;
+let _brTraceFetch = null;
+
+function startTrace() {
+  _brTraceEvents = [];
+  _brTraceRecording = true;
+  document.getElementById('br-trace-idle').style.display = 'none';
+  document.getElementById('br-trace-recording').style.display = 'block';
+
+  // Intercept fetch calls
+  const origFetch = window._brOrigFetch || window.fetch;
+  window._brOrigFetch = origFetch;
+  window.fetch = async function(url, opts) {
+    const start = Date.now();
+    const method = (opts && opts.method) || 'GET';
+    try {
+      const res = await origFetch(url, opts);
+      if (_brTraceRecording) {
+        _brTraceEvents.push({ type: 'fetch', method, url: String(url), status: res.status, ms: Date.now()-start, ts: Date.now() });
+        _updateTraceCounter();
+      }
+      return res;
+    } catch(e) {
+      if (_brTraceRecording) {
+        _brTraceEvents.push({ type: 'fetch_error', method, url: String(url), error: String(e), ms: Date.now()-start, ts: Date.now() });
+        _updateTraceCounter();
+      }
+      throw e;
+    }
+  };
+
+  // Observe DOM mutations (major layout changes only)
+  _brTraceObserver = new MutationObserver(muts => {
+    if (!_brTraceRecording) return;
+    for (const m of muts) {
+      if (m.type === 'childList' && m.addedNodes.length) {
+        const node = m.addedNodes[0];
+        if (node.nodeType === 1) {
+          _brTraceEvents.push({ type: 'dom', tag: node.tagName, id: node.id || '', cls: (node.className||'').slice(0,40), ts: Date.now() });
+          _updateTraceCounter();
+        }
+      }
+    }
+  });
+  _brTraceObserver.observe(document.body, { childList: true, subtree: true });
+
+  // Capture clicks
+  document._brClickHandler = e => {
+    if (!_brTraceRecording) return;
+    const t = e.target;
+    _brTraceEvents.push({ type: 'click', tag: t.tagName, id: t.id||'', text: (t.textContent||'').trim().slice(0,50), ts: Date.now() });
+    _updateTraceCounter();
+  };
+  document.addEventListener('click', document._brClickHandler, true);
+}
+
+function stopTrace() {
+  _brTraceRecording = false;
+  if (_brTraceObserver) { _brTraceObserver.disconnect(); _brTraceObserver = null; }
+  if (document._brClickHandler) { document.removeEventListener('click', document._brClickHandler, true); }
+  if (window._brOrigFetch) { window.fetch = window._brOrigFetch; window._brOrigFetch = null; }
+
+  document.getElementById('br-trace-recording').style.display = 'none';
+  document.getElementById('br-trace-done').style.display = 'block';
+  document.getElementById('br-trace-event-count').textContent = _brTraceEvents.length;
+}
+
+function _updateTraceCounter() {
+  const el = document.getElementById('br-trace-counter');
+  if (el) el.textContent = _brTraceEvents.length + ' events';
+}
+
+// ── Modal open / close ─────────────────────────────────────────────
+function openBugReport() {
+  const overlay = document.getElementById('bug-report-overlay');
+  overlay.style.display = 'flex';
+  // Update console error count display
+  const count = _brErrors.length;
+  const sumEl = document.getElementById('br-console-summary');
+  if (count > 0) {
+    sumEl.style.display = 'block';
+    document.getElementById('br-console-count').textContent = count;
+    document.getElementById('br-console-detail').textContent =
+      _brErrors.slice(-10).map(e => `[${e.source}:${e.lineno}] ${e.message}`).join('\n');
+  } else {
+    sumEl.style.display = 'none';
+  }
+}
+
+function closeBugReport() {
+  document.getElementById('bug-report-overlay').style.display = 'none';
+  if (_brTraceRecording) stopTrace();
+}
+
+// ── Mode switching ─────────────────────────────────────────────────
+function setBrMode(mode) {
+  ['quick','steps','trace'].forEach(m => {
+    document.getElementById('br-mode-' + m).style.display = m === mode ? 'block' : 'none';
+    document.getElementById('br-tab-' + m).classList.toggle('active', m === mode);
+  });
+}
+
+// ── Screenshot handling ────────────────────────────────────────────
+let _brScreenshotData = '';
+
+function handleBrFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    _brScreenshotData = e.target.result;
+    document.getElementById('br-screenshot-preview').src = _brScreenshotData;
+    document.getElementById('br-screenshot-preview').style.display = 'block';
+    document.getElementById('br-drop-label').textContent = '✓ ' + file.name;
+  };
+  reader.readAsDataURL(file);
+}
+
+function handleBrDrop(e) {
+  e.preventDefault();
+  document.getElementById('br-drop-zone').style.borderColor = '';
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) handleBrFile(file);
+}
+
+// Support paste (Ctrl+V) anywhere in the modal
+document.getElementById('bug-report-overlay').addEventListener('paste', e => {
+  const items = e.clipboardData.items;
+  for (const item of items) {
+    if (item.type.startsWith('image/')) {
+      handleBrFile(item.getAsFile());
+      break;
+    }
+  }
+});
+
+// ── Submit ─────────────────────────────────────────────────────────
+async function submitBugReport() {
+  const mode = document.querySelector('.br-tab.active')?.id?.replace('br-tab-','') || 'quick';
+
+  let description = '';
+  if (mode === 'quick') {
+    description = (document.getElementById('br-description').value || '').trim();
+  } else if (mode === 'steps') {
+    const steps    = (document.getElementById('br-steps-text').value || '').trim();
+    const expected = (document.getElementById('br-expected').value || '').trim();
+    description = steps + (expected ? '\n\nExpected: ' + expected : '');
+  } else {
+    description = (document.getElementById('br-trace-desc').value || '').trim();
+  }
+
+  if (!description) {
+    document.getElementById('br-status').style.display = 'block';
+    document.getElementById('br-status').style.color = '#c62828';
+    document.getElementById('br-status').textContent = 'Please describe the problem first.';
+    return;
+  }
+
+  // Get last SSE trace if available (agent page exposes _lastSseEvents)
+  const sseTrace = (typeof _lastSseEvents !== 'undefined' ? _lastSseEvents : null) ||
+                   (typeof window._brTraceEvents !== 'undefined' && mode === 'trace' ? _brTraceEvents : []);
+
+  const btn = document.getElementById('br-submit-btn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Building zip…';
+  document.getElementById('br-status').style.display = 'block';
+  document.getElementById('br-status').style.color = 'var(--text-3)';
+  document.getElementById('br-status').textContent = 'Collecting logs and building bundle…';
+
+  try {
+    const resp = await fetch('/api/bug-report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        page:           location.pathname,
+        description,
+        console_errors: _brErrors,
+        sse_trace:      mode === 'trace' ? _brTraceEvents : (sseTrace || []),
+        screenshot:     _brScreenshotData || '',
+        reporter_name:  document.getElementById('sidebar-name')?.textContent || '',
+        reporter_id:    document.getElementById('sidebar-id')?.textContent   || '',
+      })
+    });
+
+    if (!resp.ok) throw new Error(await resp.text());
+
+    const blob = await resp.blob();
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    const cd   = resp.headers.get('content-disposition') || '';
+    const name = cd.match(/filename="?([^"]+)"?/)?.[1] || 'bug-report.zip';
+    a.href = url; a.download = name; a.click();
+    URL.revokeObjectURL(url);
+
+    btn.textContent = '✓ Downloaded!';
+    document.getElementById('br-status').style.color = '#2e7d32';
+    document.getElementById('br-status').textContent =
+      '✓ Zip downloaded. Email it to owner@example.com with a brief subject line.';
+    setTimeout(() => { btn.disabled = false; btn.textContent = '📦 Download Report Zip'; }, 4000);
+
+  } catch(err) {
+    btn.disabled = false;
+    btn.textContent = '📦 Download Report Zip';
+    document.getElementById('br-status').style.color = '#c62828';
+    document.getElementById('br-status').textContent = 'Error: ' + err.message;
+  }
+}
+</script>
+
+<!-- ── Universal Preview Modal ──────────────────────────────────────────────
+     Triggered by:  openPreview(url, title)
+     Or declarative: <a data-preview="/api/workspace/file/reports/..." data-preview-title="My Report">
+     Supports: .md (rendered), .docx (server-side HTML), .pdf (embedded), plain text fallback
+─────────────────────────────────────────────────────────────────────────── -->
+<div id="preview-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box" onclick="if(event.target===this)closePreview()">
+  <div style="background:var(--surface-0,#1a1a2e);border:1px solid var(--border,#333);border-radius:12px;width:min(860px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 24px 64px rgba(0,0,0,.6)">
+    <!-- header -->
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--border,#333);flex-shrink:0">
+      <div style="overflow:hidden;min-width:0">
+        <div id="preview-title" style="font-size:14px;font-weight:600;color:var(--text,#e0e0e0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+        <div id="preview-path" style="font-size:11px;color:var(--text-3,#888);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;font-family:monospace"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-shrink:0;margin-left:12px">
+        <button id="preview-copy" onclick="copyPreviewContent()" style="font-size:12px;color:var(--text-2,#aaa);background:none;cursor:pointer;padding:4px 10px;border:1px solid var(--border,#333);border-radius:6px">⎘ Copy</button>
+        <a id="preview-download" href="#" target="_blank" style="font-size:12px;color:var(--accent,#7c9ef8);text-decoration:none;padding:4px 10px;border:1px solid var(--border,#333);border-radius:6px">⬇ Download</a>
+        <button onclick="closePreview()" style="background:none;border:none;color:var(--text-3,#888);font-size:18px;cursor:pointer;padding:0 4px;line-height:1">✕</button>
+      </div>
+    </div>
+    <!-- body -->
+    <div id="preview-body" style="flex:1;overflow:auto;padding:24px;font-size:13px;line-height:1.7;color:var(--text,#e0e0e0)">
+      <div id="preview-loading" style="text-align:center;padding:40px;color:var(--text-3,#888)">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<style>
+/* Markdown preview styles */
+#preview-body h1,#preview-body h2,#preview-body h3 { color:var(--text,#e0e0e0); margin:1.2em 0 .4em; }
+#preview-body h1 { font-size:1.5em; border-bottom:1px solid var(--border,#333); padding-bottom:.3em; }
+#preview-body h2 { font-size:1.2em; }
+#preview-body h3 { font-size:1.05em; }
+#preview-body p  { margin:.5em 0; }
+#preview-body code { background:var(--surface-1,#252540); padding:2px 6px; border-radius:4px; font-size:.9em; }
+#preview-body pre { background:var(--surface-1,#252540); padding:14px; border-radius:8px; overflow-x:auto; }
+#preview-body pre code { background:none; padding:0; }
+#preview-body table { border-collapse:collapse; width:100%; margin:1em 0; }
+#preview-body th,#preview-body td { border:1px solid var(--border,#333); padding:6px 12px; text-align:left; }
+#preview-body th { background:var(--surface-1,#252540); font-weight:600; }
+#preview-body blockquote { border-left:3px solid var(--accent,#7c9ef8); margin:0; padding:.5em 1em; color:var(--text-2,#aaa); }
+#preview-body a { color:var(--accent,#7c9ef8); }
+#preview-body ul,#preview-body ol { padding-left:1.5em; }
+#preview-body hr { border:none; border-top:1px solid var(--border,#333); margin:1.5em 0; }
+#preview-modal { display:none !important; }
+#preview-modal.open { display:flex !important; }
+</style>
+
+<script>
+// ── marked.js (CDN, lazy-loaded once) ──────────────────────────────────────
+let _markedReady = false;
+function _loadMarked(cb) {
+  if (_markedReady) { cb(); return; }
+  if (window.marked) { _markedReady = true; cb(); return; }
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/marked@9/marked.min.js';
+  s.onload = () => { _markedReady = true; cb(); };
+  document.head.appendChild(s);
+}
+
+// ── DOMPurify (CDN, lazy-loaded once) ─────────────────────────────────────
+let _purifyReady = false;
+function _loadPurify(cb) {
+  if (_purifyReady) { cb(); return; }
+  if (window.DOMPurify) { _purifyReady = true; cb(); return; }
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js';
+  s.onload = () => { _purifyReady = true; cb(); };
+  document.head.appendChild(s);
+}
+
+function openPreview(url, title) {
+  const modal   = document.getElementById('preview-modal');
+  const body    = document.getElementById('preview-body');
+  const titleEl = document.getElementById('preview-title');
+  const pathEl  = document.getElementById('preview-path');
+  const dlBtn   = document.getElementById('preview-download');
+
+  titleEl.textContent = title || url.split('/').pop();
+  // Show filesystem path: strip /api/workspace/file/ prefix → workspace/...
+  const filePath = url.replace(/^\/api\/workspace\/file\//, 'workspace/').split('?')[0];
+  if (pathEl) pathEl.textContent = filePath;
+  dlBtn.href = url;
+  // Store raw content for Copy button
+  window._previewRawContent = null;
+  body.innerHTML = '<div id="preview-loading" style="text-align:center;padding:40px;color:var(--text-3,#888)">Loading…</div>';
+  modal.classList.add('open');
+  document.body.style.overflow = 'hidden';
+
+  const ext = (url.split('?')[0].split('.').pop() || '').toLowerCase();
+
+  if (ext === 'pdf') {
+    body.innerHTML = `<iframe src="${url}" style="width:100%;height:65vh;border:none;border-radius:6px"></iframe>`;
+    return;
+  }
+
+  if (ext === 'docx') {
+    // Server-side: call /api/workspace/preview (converts docx → html via python-docx)
+    fetch('/api/workspace/preview?url=' + encodeURIComponent(url))
+      .then(r => r.json())
+      .then(d => {
+        if (d.html) {
+          body.innerHTML = '<div class="docx-content">' + d.html + '</div>';
+        } else {
+          body.innerHTML = '<p style="color:var(--text-3)">Could not render .docx — <a href="' + url + '" target="_blank">download instead</a></p>';
+        }
+      })
+      .catch(() => {
+        body.innerHTML = '<p style="color:var(--text-3)">Preview unavailable — <a href="' + url + '" target="_blank">download instead</a></p>';
+      });
+    return;
+  }
+
+  // .md or plain text — fetch content JSON from /api/workspace/file/*
+  fetch(url)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => {
+      const content = d.content || '';
+      window._previewRawContent = content;
+      if (ext === 'md' || content.trim().startsWith('#') || content.includes('\n## ')) {
+        _loadMarked(() => _loadPurify(() => {
+          const html = DOMPurify.sanitize(marked.parse(content));
+          body.innerHTML = html;
+        }));
+      } else {
+        body.innerHTML = '<pre style="white-space:pre-wrap;word-break:break-word">' + _esc(content) + '</pre>';
+      }
+    })
+    .catch(e => {
+      body.innerHTML = '<p style="color:#e57373">Could not load file (' + _esc(String(e)) + ')</p>';
+    });
+}
+
+function copyPreviewContent() {
+  const text = window._previewRawContent || document.getElementById('preview-body')?.innerText || '';
+  if (!text.trim()) return;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('preview-copy');
+    if (btn) { btn.textContent = '✓ Copied'; setTimeout(() => btn.textContent = '⎘ Copy', 1500); }
+  });
+}
+
+function closePreview() {
+  document.getElementById('preview-modal').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+function _esc(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Declarative: <a data-preview="url" data-preview-title="...">
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-preview]');
+  if (!a) return;
+  e.preventDefault();
+  openPreview(a.dataset.preview, a.dataset.previewTitle || a.textContent.trim());
+});
+
+// Esc to close
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closePreview();
+});
+</script>
+</body>
+</html>
