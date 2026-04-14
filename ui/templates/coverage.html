@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% set active = "coverage" %}
+{% block title %}Coverage — QE Test Suite{% endblock %}
+{% block page_title %}Coverage Overview{% endblock %}
+
+{% block content %}
+
+<div class="stat-row">
+  <article class="stat-card">
+    <div class="stat-num">{{ cov.summary.ot_covered }}/{{ cov.summary.ot_total }}</div>
+    <div class="stat-label">Order Types Covered</div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-num">{{ cov.summary.role_covered }}/{{ cov.summary.role_total }}</div>
+    <div class="stat-label">Roles Covered</div>
+  </article>
+</div>
+
+<h3>Order Type × Role Grid</h3>
+<p style="color:#666;font-size:0.9rem">
+  Green = has tests &nbsp;|&nbsp; Red = gap &nbsp;|&nbsp; Amber/Red overlay = failing runs detected &nbsp;|&nbsp; Hover for test IDs
+</p>
+
+<div style="overflow-x:auto">
+<table class="coverage-grid">
+  <thead>
+    <tr>
+      <th>Order Type</th>
+      {% for r in cov.roles %}
+      <th>{{ cov.role_labels[r] }}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for ot, label in cov.order_types.items() %}
+    <tr>
+      <td><strong>{{ ot }}</strong><br><span style="font-size:0.8rem;color:#666">{{ label }}</span></td>
+      {% for r in cov.roles %}
+      {% set tests = cov.grid[ot][r] %}
+      {% set fails = cov.fail_counts[ot][r] if cov.fail_counts is defined else 0 %}
+      {% if tests %}
+        {% if fails == 0 %}
+        <td class="cell-covered" title="Covered by: {{ tests|join(', ') }}">
+          ✓ {{ tests|length }} test{% if tests|length > 1 %}s{% endif %}
+        </td>
+        {% elif fails < tests|length %}
+        <td class="cell-covered cell-warn" title="Covered by: {{ tests|join(', ') }} — {{ fails }} run(s) have failures">
+          ✓ {{ tests|length }} &nbsp;<span class="fail-pill fail-warn">⚠ {{ fails }} fail</span>
+        </td>
+        {% else %}
+        <td class="cell-covered cell-hot" title="Covered by: {{ tests|join(', ') }} — all {{ fails }} run(s) failing">
+          ✓ {{ tests|length }} &nbsp;<span class="fail-pill fail-hot">🔴 {{ fails }} fail</span>
+        </td>
+        {% endif %}
+      {% else %}
+      <td class="cell-gap" title="No test cases for {{ ot }} × {{ r }}">
+        — gap
+      </td>
+      {% endif %}
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<!-- Hotspots section -->
+<div id="hotspots-section" style="margin-top:2rem">
+  <h3>Hotspots <span style="font-size:0.85rem;font-weight:400;color:#888">(covered cells with most failures)</span></h3>
+  <div id="hotspots-body" style="color:#aaa;font-size:0.9rem">Loading…</div>
+</div>
+
+<h3 style="margin-top:2rem">Lifecycle Phases</h3>
+<p style="color:#666;font-size:0.9rem">
+  Phase coverage is inferred from scenario names where possible.
+  Use <code>/coverage-gap</code> in Claude Code for a full phase analysis.
+</p>
+<div class="phase-list">
+  {% for phase in cov.phases %}
+  <span class="phase-chip phase-{{ loop.index0 }}">{{ loop.index }}. {{ phase }}</span>
+  {% endfor %}
+</div>
+
+<h3 style="margin-top:2rem">Suggested Next Steps</h3>
+<ul>
+  {% for ot in cov.order_types %}
+  {% set gap_roles = [] %}
+  {% for r in cov.roles %}
+  {% if not cov.grid[ot][r] %}{% set _ = gap_roles.append(cov.role_labels[r]) %}{% endif %}
+  {% endfor %}
+  {% if gap_roles %}
+  <li>
+    <strong>{{ ot }}</strong> — missing: {{ gap_roles|join(', ') }} &nbsp;
+    <code style="font-size:0.8rem">/generate-test {{ ot }} {{ cov.order_types[ot]|lower }} maintenance order</code>
+  </li>
+  {% endif %}
+  {% endfor %}
+</ul>
+
+<style>
+.cell-warn { background: #fffbea !important; }
+.cell-hot  { background: #fff0f0 !important; }
+.fail-pill { font-size: 0.75rem; border-radius: 4px; padding: 1px 5px; font-weight: 600; }
+.fail-warn { background: #fef3c7; color: #92400e; }
+.fail-hot  { background: #fee2e2; color: #b91c1c; }
+</style>
+
+<script>
+fetch('/api/coverage/hotspots')
+  .then(r => r.json())
+  .then(data => {
+    const el = document.getElementById('hotspots-body');
+    const hs = data.hotspots || [];
+    if (!hs.length) {
+      el.textContent = 'No failing covered cells — great shape!';
+      el.style.color = '#2e7d32';
+      return;
+    }
+    let html = '<table role="grid" style="font-size:0.88rem"><thead><tr><th>Order Type</th><th>Role</th><th>Tests</th><th>Failing runs</th></tr></thead><tbody>';
+    for (const h of hs) {
+      const pct = Math.round(h.fail_count / h.test_count * 100);
+      const cls = pct >= 100 ? 'fail-hot' : 'fail-warn';
+      html += `<tr>
+        <td><strong>${h.order_type}</strong></td>
+        <td>${h.role}</td>
+        <td>${h.test_ids.join(', ')}</td>
+        <td><span class="fail-pill ${cls}">${h.fail_count} run${h.fail_count>1?'s':''} (${pct}%)</span></td>
+      </tr>`;
+    }
+    html += '</tbody></table>';
+    el.innerHTML = html;
+  })
+  .catch(() => { document.getElementById('hotspots-body').textContent = 'No run data available.'; });
+</script>
+
+{% endblock %}

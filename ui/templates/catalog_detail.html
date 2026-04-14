@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% set active = "catalog" %}
+{% block title %}{{ entry.test_id }} — QE Test Suite{% endblock %}
+{% block page_title %}{{ entry.test_id }} — {{ entry.app }}{% endblock %}
+
+{% block content %}
+<p style="margin-bottom:0.5rem"><a href="/catalog" style="color:var(--primary-blue)">← Catalog</a></p>
+
+<h2 style="margin-bottom:0.2rem">{{ entry.test_id }}</h2>
+<p style="color:#666;margin-top:0">{{ entry.app }}</p>
+
+<div style="display:grid;grid-template-columns:auto 1fr;gap:0.3rem 1rem;font-size:0.9rem;margin-bottom:1.5rem;max-width:640px">
+  <strong>Role</strong>
+  <span>{{ role_label }} <span style="color:#aaa;font-size:0.8rem">({{ entry.role_normalized }})</span></span>
+
+  <strong>Order Types</strong>
+  <span>
+    {% for ot in entry.order_types %}
+    <span class="badge badge-ot">{{ ot }}{% if ot_labels[ot] %} — {{ ot_labels[ot] }}{% endif %}</span>
+    {% endfor %}
+  </span>
+
+  <strong>Date</strong>
+  <span>{{ entry.date }}</span>
+
+  <strong>Scenarios</strong>
+  <span>{{ entry.scenarios }}</span>
+
+  <strong>Steps</strong>
+  <span>{{ entry.steps }}</span>
+
+  <strong>Source</strong>
+  <span>
+    {% if entry.doc_exists %}
+    <a href="/files/{% if entry.doc_folder == 'generated-tests' %}generated{% else %}docs{% endif %}/{{ entry.source_file }}"
+       download>{{ entry.source_file }}</a>
+    {% else %}
+    {{ entry.source_file }} <span style="color:#aaa">(not in workspace)</span>
+    {% endif %}
+  </span>
+
+  {% if entry.last_run %}
+  <strong>Last Run</strong>
+  <span>
+    {{ entry.last_run.get('run_date','') }} —
+    {% set o = entry.last_run.get('overall','') %}
+    {% if o == 'PASS' %}<span class="badge badge-pass">PASS</span>
+    {% elif o == 'FAIL' %}<span class="badge badge-fail">FAIL</span>
+    {% elif o == 'BLOCKED' %}<span class="badge badge-blocked">BLOCKED</span>
+    {% else %}<span class="badge badge-partial">{{ o }}</span>{% endif %}
+    ({{ entry.last_run.pass_rate }}%)
+  </span>
+  {% endif %}
+</div>
+
+{% if entry.scenario_list %}
+<h3>Scenarios</h3>
+<ol style="font-size:0.9rem;padding-left:1.4rem">
+  {% for s in entry.scenario_list %}
+  <li style="margin-bottom:0.3rem"><strong>{{ s.name }}</strong> — {{ s.steps }} step{% if s.steps != 1 %}s{% endif %}</li>
+  {% endfor %}
+</ol>
+{% else %}
+<p style="color:#aaa;font-size:0.85rem">Scenario details not available — see source document.</p>
+{% endif %}
+
+<h3>Actions</h3>
+<div class="detail-actions">
+  <button onclick="runDetailSkill('smoke-test', '{{ entry.test_id }}')">▶ Run Smoke Test</button>
+  <button onclick="runDetailSkill('review-test', '{{ entry.test_id }}')" class="secondary">Review</button>
+  <button onclick="runDetailSkill('generate-variants', '{{ entry.test_id }}')" class="secondary">Generate Variants</button>
+  <button onclick="runDetailSkill('suggest-tests', '{{ entry.test_id }}')" class="secondary">Suggest Tests</button>
+  <button onclick="runDetailSkill('raise-defect', '{{ entry.test_id }} step 1')" class="contrast">Raise Defect</button>
+</div>
+
+<div id="detail-output-container" style="display:none;margin-top:1rem">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem">
+    <strong id="detail-output-label" style="color:var(--primary-blue)"></strong>
+    <button onclick="clearDetailOutput()" style="padding:0.2rem 0.8rem;font-size:0.8rem">Clear</button>
+  </div>
+  <pre id="detail-skill-output" class="skill-output"></pre>
+</div>
+
+<script>
+let activeDetailSource = null;
+
+function runDetailSkill(skill, args) {
+  const output    = document.getElementById('detail-skill-output');
+  const container = document.getElementById('detail-output-container');
+  const label     = document.getElementById('detail-output-label');
+  output.textContent = '';
+  container.style.display = 'block';
+  label.textContent = '/' + skill + (args ? ' ' + args : '');
+  output.textContent = 'Starting /' + skill + '...\n';
+  if (activeDetailSource) { activeDetailSource.close(); activeDetailSource = null; }
+  const url = '/api/skill/run?skill=' + encodeURIComponent(skill) + '&args=' + encodeURIComponent(args);
+  const es  = new EventSource(url);
+  activeDetailSource = es;
+  es.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'text') { output.textContent += msg.text; output.scrollTop = output.scrollHeight; }
+    else if (msg.type === 'done') { es.close(); activeDetailSource = null; output.textContent += '\n[Done — exit ' + msg.exit_code + ']'; }
+    else if (msg.type === 'error') { es.close(); activeDetailSource = null; output.textContent += '\n[Error: ' + msg.message + ']'; }
+  };
+  es.onerror = () => { es.close(); activeDetailSource = null; };
+}
+
+function clearDetailOutput() {
+  if (activeDetailSource) { activeDetailSource.close(); activeDetailSource = null; }
+  document.getElementById('detail-skill-output').textContent = '';
+  document.getElementById('detail-output-container').style.display = 'none';
+}
+</script>
+{% endblock %}

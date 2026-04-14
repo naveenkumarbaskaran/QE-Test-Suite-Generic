@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% set active = "catalog" %}
+{% block title %}Catalog — QE Test Suite{% endblock %}
+{% block page_title %}Test Catalog{% endblock %}
+
+{% block content %}
+
+<!-- ── Filter bar ─────────────────────────────────────────────────── -->
+<div class="filter-bar" style="align-items:center">
+  <input type="search" id="q" placeholder="Search by ID, app, scenario…" oninput="filterTable()" style="flex:2;min-width:220px">
+
+  <select id="f-role" onchange="filterTable()">
+    <option value="">All Roles</option>
+    {% for r in roles %}
+    <option value="{{ r }}">{{ role_labels[r] }}</option>
+    {% endfor %}
+  </select>
+
+  <select id="f-ot" onchange="filterTable()">
+    <option value="">All Order Types</option>
+    {% for code, label in order_types.items() %}
+    <option value="{{ code }}">{{ code }} — {{ label }}</option>
+    {% endfor %}
+  </select>
+
+  <button id="clear-btn" onclick="clearFilters()"
+    style="display:none;padding:7px 14px;font-size:13px;border:1px solid var(--border);border-radius:var(--r-sm);background:none;color:var(--text-2);cursor:pointer;white-space:nowrap">
+    ✕ Clear
+  </button>
+</div>
+
+<!-- active filter chips + result count -->
+<div id="filter-chips" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;min-height:22px">
+  <span id="result-count" style="font-size:12px;color:var(--text-3)">{{ entries|length }} test case(s)</span>
+</div>
+
+{% if entries %}
+<div style="overflow-x:auto">
+<table id="catalog-table" role="grid">
+  <thead>
+    <tr>
+      <th class="sortable" data-col="0" onclick="sortTable(0)">Test ID <span class="sort-icon">⇅</span></th>
+      <th class="sortable" data-col="1" onclick="sortTable(1)">Application <span class="sort-icon">⇅</span></th>
+      <th>Role</th>
+      <th>Order Types</th>
+      <th class="sortable" data-col="4" onclick="sortTable(4)" style="text-align:right">Scenarios <span class="sort-icon">⇅</span></th>
+      <th class="sortable" data-col="5" onclick="sortTable(5)" style="text-align:right">Steps <span class="sort-icon">⇅</span></th>
+      <th class="sortable" data-col="6" onclick="sortTable(6)">Date <span class="sort-icon">⇅</span></th>
+      <th>Last Run</th>
+      <th>Doc</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for e in entries %}
+    <tr data-q="{{ e.test_id }} {{ e.app }} {% for s in e.scenario_list %}{{ s.name }} {% endfor %}"
+        data-role="{{ e.role_normalized }}"
+        data-ot="{{ e.order_types|join(' ') }}">
+      <td><a href="/catalog/{{ e.test_id }}"><strong>{{ e.test_id }}</strong></a></td>
+      <td>{{ e.app }}</td>
+      <td>
+        <code style="font-size:0.75rem">{{ role_labels.get(e.role_normalized, e.role_normalized) }}</code>
+      </td>
+      <td>
+        {% for ot in e.order_types %}
+        <span class="badge badge-ot" style="margin-right:2px">{{ ot }}</span>
+        {% endfor %}
+      </td>
+      <td style="text-align:right">{{ e.scenarios }}</td>
+      <td style="text-align:right">{{ e.steps }}</td>
+      <td style="white-space:nowrap">{{ e.date }}</td>
+      <td>
+        {% if e.last_run %}
+          {% set s = e.last_run.get('overall', '') %}
+          {% if s == 'PASS' %}<span class="badge badge-pass">PASS</span>
+          {% elif s == 'FAIL' %}<span class="badge badge-fail">FAIL</span>
+          {% elif s == 'BLOCKED' %}<span class="badge badge-blocked">BLOCKED</span>
+          {% elif s %}<span class="badge badge-partial">{{ s }}</span>
+          {% else %}<span style="color:var(--text-3)">—</span>{% endif %}
+          {% if e.last_run.get('run_date') %}
+          <div style="font-size:0.7rem;color:var(--text-3)">{{ e.last_run.get('run_date','') }}</div>
+          {% endif %}
+        {% else %}
+          <span style="color:var(--text-3)">—</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if e.doc_exists %}
+          <a href="#" data-preview="/api/workspace/file/{{ e.doc_folder }}/{{ e.source_file }}"
+             data-preview-title="{{ e.source_file }}" title="Preview .docx">⬇ docx</a>
+        {% else %}
+          <span style="color:var(--text-3)" title="File not found in workspace">—</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p id="no-results" style="display:none;color:var(--text-3);padding:1rem 0">No test cases match the current filter.</p>
+
+{% else %}
+<article style="text-align:center;padding:2rem">
+  <p>No catalog found.</p>
+  <p>Run <code>/catalog</code> in Claude Code to build the test index first.</p>
+</article>
+{% endif %}
+
+<style>
+th.sortable { cursor:pointer; user-select:none; white-space:nowrap; }
+th.sortable:hover { background:var(--surface-2,rgba(0,0,0,.04)); }
+th.sortable .sort-icon { font-size:0.7rem; color:var(--text-3); margin-left:3px; }
+th.sort-asc  .sort-icon { color:var(--primary-blue); }
+th.sort-desc .sort-icon { color:var(--primary-blue); }
+th.sort-asc  .sort-icon::before { content:'↑'; }
+th.sort-desc .sort-icon::before { content:'↓'; }
+th.sort-asc  .sort-icon,
+th.sort-desc .sort-icon { font-size:0.85rem; }
+
+.filter-chip {
+  display:inline-flex; align-items:center; gap:4px;
+  background:var(--primary-blue-dim,#e8f0fb); color:var(--primary-blue);
+  border:1px solid var(--border-strong,#c0d0e8); border-radius:12px;
+  padding:2px 10px 2px 8px; font-size:12px; font-weight:500;
+}
+.filter-chip button {
+  background:none; border:none; cursor:pointer; color:var(--primary-blue);
+  padding:0; font-size:13px; line-height:1; margin-left:2px;
+}
+</style>
+
+<script>
+// ── Sort state ────────────────────────────────────────────────────
+let _sortCol = -1, _sortAsc = true;
+
+function sortTable(col) {
+  const table = document.getElementById('catalog-table');
+  const tbody = table.querySelector('tbody');
+  const rows  = Array.from(tbody.querySelectorAll('tr'));
+
+  if (_sortCol === col) { _sortAsc = !_sortAsc; }
+  else { _sortCol = col; _sortAsc = true; }
+
+  // Update header icons
+  table.querySelectorAll('th.sortable').forEach(th => {
+    th.classList.remove('sort-asc','sort-desc');
+    if (parseInt(th.dataset.col) === col) {
+      th.classList.add(_sortAsc ? 'sort-asc' : 'sort-desc');
+    }
+  });
+
+  rows.sort((a, b) => {
+    const av = a.cells[col]?.textContent.trim() ?? '';
+    const bv = b.cells[col]?.textContent.trim() ?? '';
+    // numeric sort for scenarios/steps
+    const an = parseFloat(av), bn = parseFloat(bv);
+    let cmp = (!isNaN(an) && !isNaN(bn)) ? an - bn : av.localeCompare(bv, undefined, { numeric: true });
+    return _sortAsc ? cmp : -cmp;
+  });
+
+  rows.forEach(r => tbody.appendChild(r));
+}
+
+// ── Filter logic ──────────────────────────────────────────────────
+function filterTable() {
+  const q   = document.getElementById('q').value.toLowerCase().trim();
+  const rol = document.getElementById('f-role').value;
+  const ot  = document.getElementById('f-ot').value;
+  let visible = 0;
+
+  document.querySelectorAll('#catalog-table tbody tr').forEach(tr => {
+    const text = tr.dataset.q.toLowerCase();
+    const role = tr.dataset.role;
+    const ots  = tr.dataset.ot;
+    const ok = (!q || text.includes(q)) &&
+               (!rol || role === rol) &&
+               (!ot  || ots.includes(ot));
+    tr.style.display = ok ? '' : 'none';
+    if (ok) visible++;
+  });
+
+  const total = document.querySelectorAll('#catalog-table tbody tr').length;
+  document.getElementById('no-results').style.display = visible === 0 ? '' : 'none';
+  updateChipsAndCount(q, rol, ot, visible, total);
+}
+
+function updateChipsAndCount(q, rol, ot, visible, total) {
+  const chips = document.getElementById('filter-chips');
+  const count = document.getElementById('result-count');
+  const clearBtn = document.getElementById('clear-btn');
+  const active = q || rol || ot;
+
+  // count
+  count.textContent = active ? `${visible} of ${total} test case(s)` : `${total} test case(s)`;
+
+  // clear button
+  clearBtn.style.display = active ? '' : 'none';
+
+  // chips
+  const existing = chips.querySelectorAll('.filter-chip');
+  existing.forEach(c => c.remove());
+
+  if (q) chips.insertBefore(makeChip(`"${q}"`, () => { document.getElementById('q').value=''; filterTable(); }), count);
+  if (rol) {
+    const label = document.querySelector(`#f-role option[value="${rol}"]`)?.textContent || rol;
+    chips.insertBefore(makeChip(label, () => { document.getElementById('f-role').value=''; filterTable(); }), count);
+  }
+  if (ot) {
+    const label = document.querySelector(`#f-ot option[value="${ot}"]`)?.textContent || ot;
+    chips.insertBefore(makeChip(label, () => { document.getElementById('f-ot').value=''; filterTable(); }), count);
+  }
+}
+
+function makeChip(label, onRemove) {
+  const chip = document.createElement('span');
+  chip.className = 'filter-chip';
+  chip.innerHTML = `${_esc(label)} <button title="Remove filter">✕</button>`;
+  chip.querySelector('button').addEventListener('click', onRemove);
+  return chip;
+}
+
+function clearFilters() {
+  document.getElementById('q').value = '';
+  document.getElementById('f-role').value = '';
+  document.getElementById('f-ot').value = '';
+  filterTable();
+}
+
+function _esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+</script>
+{% endblock %}
