@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% set active = "log" %}
+{% block title %}Log Run — QE Test Suite{% endblock %}
+{% block page_title %}Log Test Run{% endblock %}
+
+{% block content %}
+<p style="color:#666">Select a test case, then record results step by step.
+  Results are submitted to <code>/log-result</code> via Claude Code.</p>
+
+<div id="panel-select" style="max-width:540px">
+  <label>
+    Select Test Case
+    <select id="log-test-id" onchange="loadTestSteps()" style="margin-top:0.3rem">
+      <option value="">— choose a test case —</option>
+      {% for e in entries %}
+      <option value="{{ e.test_id }}">{{ e.test_id }} — {{ e.app[:60] }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <p id="log-step-msg" style="color:#888;font-size:0.85rem;margin-top:0.4rem"></p>
+</div>
+
+<div id="panel-steps" style="display:none;max-width:560px;margin-top:1.2rem">
+  <div style="border:1px solid #dce6f1;border-radius:8px;padding:1.2rem;background:#fafcff">
+    <div style="font-size:0.8rem;color:#888;margin-bottom:0.3rem" id="step-progress"></div>
+    <div style="font-size:0.8rem;color:var(--primary-blue);margin-bottom:0.3rem" id="step-section"></div>
+    <p id="step-description" style="font-size:1rem;font-weight:600;margin:0.4rem 0 0.8rem"></p>
+    <div class="step-buttons">
+      <button class="btn-pass"    onclick="recordStep('PASS')">✓ PASS</button>
+      <button class="btn-fail"    onclick="recordStep('FAIL')">✗ FAIL</button>
+      <button class="btn-skip"    onclick="recordStep('SKIP')">— SKIP</button>
+      <button class="btn-blocked" onclick="recordStep('BLOCKED')">⊘ BLOCKED</button>
+    </div>
+    <label style="margin-top:0.8rem;display:block;font-size:0.85rem">
+      Note <span style="color:#aaa">(optional)</span>
+      <input type="text" id="step-note" placeholder="e.g., button was disabled"
+             style="margin-top:0.3rem">
+    </label>
+  </div>
+
+  <div id="step-summary-bar" style="font-size:0.85rem;color:#666;margin:0.8rem 0"></div>
+
+  <button onclick="finishRun()"
+          style="padding:0.4rem 1.2rem;font-size:0.85rem;background:#7f8c8d;color:#fff;border:none;border-radius:4px;cursor:pointer">
+    Finish Early (skip remaining)
+  </button>
+</div>
+
+<div id="output-container" style="display:none;margin-top:1.5rem">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem">
+    <strong id="output-label" style="color:var(--primary-blue)"></strong>
+  </div>
+  <pre id="skill-output" class="skill-output"></pre>
+</div>
+
+<script>
+let steps = [];
+let results = [];
+let currentStep = 0;
+let activeSource = null;
+
+function loadTestSteps() {
+  const id = document.getElementById('log-test-id').value;
+  if (!id) return;
+  document.getElementById('log-step-msg').textContent = 'Loading steps...';
+  fetch('/api/catalog/' + encodeURIComponent(id) + '/steps')
+    .then(r => r.json())
+    .then(data => {
+      steps = [];
+      (data.scenario_list || []).forEach(sc => {
+        for (let i = 0; i < sc.steps; i++) {
+          steps.push({
+            section:     sc.name,
+            description: sc.name + ' — step ' + (i + 1),
+            step:        steps.length + 1,
+          });
+        }
+      });
+      if (steps.length === 0) {
+        const total = data.total_steps || 5;
+        for (let i = 0; i < total; i++) {
+          steps.push({ section: 'Test Steps', description: 'Step ' + (i + 1), step: i + 1 });
+        }
+      }
+      results = [];
+      currentStep = 0;
+      document.getElementById('log-step-msg').textContent =
+        steps.length + ' steps loaded for ' + id;
+      document.getElementById('panel-steps').style.display = '';
+      showCurrentStep();
+    })
+    .catch(() => {
+      document.getElementById('log-step-msg').textContent = 'Could not load steps.';
+    });
+}
+
+function showCurrentStep() {
+  if (currentStep >= steps.length) { submitLog(); return; }
+  const s = steps[currentStep];
+  document.getElementById('step-progress').textContent =
+    'Step ' + (currentStep + 1) + ' of ' + steps.length;
+  document.getElementById('step-section').textContent = s.section;
+  document.getElementById('step-description').textContent = s.description;
+  document.getElementById('step-note').value = '';
+  updateSummaryBar();
+}
+
+function recordStep(status) {
+  const s = steps[currentStep];
+  results.push({
+    step:        s.step,
+    section:     s.section,
+    description: s.description,
+    status:      status,
+    note:        document.getElementById('step-note').value.trim(),
+  });
+  currentStep++;
+  showCurrentStep();
+}
+
+function updateSummaryBar() {
+  const c = {PASS:0, FAIL:0, SKIP:0, BLOCKED:0};
+  results.forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
+  document.getElementById('step-summary-bar').innerHTML =
+    '<span class="color-pass">Pass: ' + c.PASS + '</span> &nbsp;/&nbsp; ' +
+    '<span class="color-fail">Fail: ' + c.FAIL + '</span> &nbsp;/&nbsp; ' +
+    '<span style="color:#888">Skip: ' + c.SKIP + '</span> &nbsp;/&nbsp; ' +
+    '<span class="color-warn">Blocked: ' + c.BLOCKED + '</span>';
+}
+
+function finishRun() {
+  while (currentStep < steps.length) {
+    results.push({
+      step: steps[currentStep].step,
+      section: steps[currentStep].section,
+      description: steps[currentStep].description,
+      status: 'SKIP',
+      note: 'finished early',
+    });
+    currentStep++;
+  }
+  submitLog();
+}
+
+function submitLog() {
+  document.getElementById('panel-steps').style.display = 'none';
+  const testId = document.getElementById('log-test-id').value;
+  const output    = document.getElementById('skill-output');
+  const container = document.getElementById('output-container');
+  const label     = document.getElementById('output-label');
+  output.textContent = '';
+  container.style.display = 'block';
+  label.textContent = '/log-result ' + testId;
+  output.textContent = 'Recorded ' + results.length + ' steps. Starting /log-result ' + testId + '...\n';
+  if (activeSource) { activeSource.close(); }
+  const url = '/api/skill/run?skill=log-result&args=' + encodeURIComponent(testId);
+  const es  = new EventSource(url);
+  activeSource = es;
+  es.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'text') { output.textContent += msg.text; output.scrollTop = output.scrollHeight; }
+    else if (msg.type === 'done') { es.close(); output.textContent += '\n[Done]'; }
+    else if (msg.type === 'error') { es.close(); output.textContent += '\n[Error: ' + msg.message + ']'; }
+  };
+  es.onerror = () => es.close();
+}
+</script>
+{% endblock %}

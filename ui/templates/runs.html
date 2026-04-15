@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% set active = "runs" %}
+{% block title %}Test Runs — QE Test Suite{% endblock %}
+{% block page_title %}Test Run Results{% endblock %}
+
+{% block content %}
+
+{% if not data.runs %}
+<article style="text-align:center;padding:3rem;border:2px dashed #ccc;border-radius:8px">
+  <h3 style="color:#999">No test runs logged yet</h3>
+  <p>Use <code>/log-result &lt;test-id&gt;</code> in Claude Code to start recording results.</p>
+  <p style="font-size:0.85rem;color:#aaa">
+    Results are saved to <code>workspace/test-results/</code> as JSON files.
+  </p>
+</article>
+{% else %}
+
+<!-- ── Sprint Summary ──────────────────────────────────────── -->
+<div style="background:var(--surface,#fff);border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:14px 18px;margin-bottom:18px">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:12px;flex-wrap:wrap">
+    <strong style="font-size:0.95rem">Sprint Summary</strong>
+    <div style="display:flex;gap:6px;flex-wrap:wrap" id="sprint-range-btns">
+      <button class="sprint-range-btn active" data-days="7" onclick="loadSprint(7,this)">This week</button>
+      <button class="sprint-range-btn" data-days="14" onclick="loadSprint(14,this)">Last 14d</button>
+      <button class="sprint-range-btn" data-days="30" onclick="loadSprint(30,this)">Last 30d</button>
+    </div>
+  </div>
+  <div id="sprint-stats" style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">
+    <span style="color:#aaa;font-size:0.9rem">Loading…</span>
+  </div>
+  <div id="sprint-chart" style="margin-top:10px"></div>
+</div>
+
+<!-- ── Overall stats ──────────────────────────────────────────── -->
+<div class="stat-row">
+  <article class="stat-card">
+    <div class="stat-num">{{ data.stats.total_runs }}</div>
+    <div class="stat-label">Total Runs</div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-num {% if data.stats.pass_rate >= 90 %}color-pass{% elif data.stats.pass_rate >= 70 %}color-warn{% else %}color-fail{% endif %}">
+      {{ data.stats.pass_rate }}%
+    </div>
+    <div class="stat-label">Overall Pass Rate</div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-num color-fail">{{ data.stats.top_failures|length }}</div>
+    <div class="stat-label">Unique Failing Steps</div>
+  </article>
+</div>
+
+{% if data.trend|length > 1 %}
+<h3>Pass Rate Trend</h3>
+<div style="background:#f9f9f9;border-radius:8px;padding:1rem;overflow-x:auto">
+{% set pts = data.trend %}
+{% set w = 600 %}
+{% set h = 80 %}
+{% set n = pts|length %}
+<svg width="{{ w }}" height="{{ h }}" viewBox="0 0 {{ w }} {{ h }}" style="display:block;max-width:100%">
+  <line x1="0" y1="{{ h*0.1 }}" x2="{{ w }}" y2="{{ h*0.1 }}" stroke="#e0e0e0" stroke-width="1"/>
+  <line x1="0" y1="{{ h*0.5 }}" x2="{{ w }}" y2="{{ h*0.5 }}" stroke="#e0e0e0" stroke-width="1"/>
+  <line x1="0" y1="{{ h*0.9 }}" x2="{{ w }}" y2="{{ h*0.9 }}" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="2" y="{{ h*0.1+4 }}" font-size="9" fill="#999">100%</text>
+  <text x="2" y="{{ h*0.5+4 }}" font-size="9" fill="#999">50%</text>
+  <text x="2" y="{{ h*0.9+4 }}" font-size="9" fill="#999">0%</text>
+  <polyline
+    fill="none" stroke="#1F497D" stroke-width="2"
+    points="{% for p in pts %}{{ (loop.index0/(n-1)*w)|int }},{{ ((1 - p.pass_rate/100) * h * 0.8 + h * 0.1)|int }} {% endfor %}"
+  />
+  {% for p in pts %}
+  <circle cx="{{ (loop.index0/(n-1)*w)|int }}" cy="{{ ((1 - p.pass_rate/100) * h * 0.8 + h * 0.1)|int }}"
+          r="3" fill="#1F497D">
+    <title>{{ p.date }}: {{ p.pass_rate }}%</title>
+  </circle>
+  {% endfor %}
+</svg>
+</div>
+{% endif %}
+
+<!-- ── Run table with compare checkboxes ─────────────────────── -->
+<h3 style="display:flex;align-items:center;gap:10px">
+  Results by Run
+  <button id="compare-btn" onclick="compareSelected()"
+          style="display:none;padding:4px 12px;font-size:0.82rem;background:#1F497D;color:#fff;border:none;border-radius:5px;cursor:pointer">
+    Compare selected
+  </button>
+  <span id="compare-hint" style="font-size:0.8rem;color:#aaa">Select 2 runs to compare</span>
+</h3>
+<div style="overflow-x:auto">
+<table role="grid" id="runs-table">
+  <thead>
+    <tr>
+      <th style="width:28px"></th>
+      <th>Test ID</th><th>Date</th><th>Tester</th>
+      <th>Steps Pass/Fail/Skip/Block</th><th>Pass Rate</th><th>Overall</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in data.runs %}
+    {% set s = r.get('summary', {}) %}
+    <tr>
+      <td>
+        <input type="checkbox" class="run-check"
+               data-run-id="{{ r.get('run_id', loop.index0) }}"
+               data-label="{{ r.get('test_id','?') }} {{ r.get('run_date','') }}"
+               onchange="onRunCheck(this)"
+               style="cursor:pointer">
+      </td>
+      <td><strong>{{ r.get('test_id','?') }}</strong></td>
+      <td style="white-space:nowrap">{{ r.get('run_date','') }}</td>
+      <td>{{ r.get('tester','') }}</td>
+      <td>
+        <span class="color-pass">{{ s.get('pass',0) }}</span> /
+        <span class="color-fail">{{ s.get('fail',0) }}</span> /
+        <span style="color:#888">{{ s.get('skip',0) }}</span> /
+        <span class="color-warn">{{ s.get('blocked',0) }}</span>
+      </td>
+      <td>{{ r.pass_rate }}%</td>
+      <td>
+        {% set o = r.get('overall','') %}
+        {% if o == 'PASS' %}<span class="badge badge-pass">PASS</span>
+        {% elif o == 'FAIL' %}<span class="badge badge-fail">FAIL</span>
+        {% elif o == 'BLOCKED' %}<span class="badge badge-blocked">BLOCKED</span>
+        {% else %}<span class="badge badge-partial">{{ o }}</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if data.stats.top_failures %}
+<h3 style="margin-top:2rem">Top Failing Steps</h3>
+<table role="grid">
+  <thead>
+    <tr><th>Test ID</th><th>Step</th><th>Description</th><th>Failures</th></tr>
+  </thead>
+  <tbody>
+    {% for f in data.stats.top_failures %}
+    <tr>
+      <td>{{ f.test_id }}</td>
+      <td>{{ f.step }}</td>
+      <td>{{ f.description }}</td>
+      <td><span class="badge badge-fail">{{ f.count }}×</span></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<!-- ── Diff modal ──────────────────────────────────────────────── -->
+<div id="diff-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;overflow:auto">
+  <div style="background:#fff;max-width:760px;margin:40px auto;border-radius:10px;padding:24px;position:relative">
+    <button onclick="closeDiffModal()" style="position:absolute;top:12px;right:14px;background:none;border:none;font-size:20px;cursor:pointer;color:#888">✕</button>
+    <h3 id="diff-title" style="margin-top:0">Run Comparison</h3>
+    <div id="diff-body">Loading…</div>
+  </div>
+</div>
+
+<style>
+.sprint-range-btn {
+  padding: 3px 10px; font-size: 0.8rem; border-radius: 5px;
+  border: 1px solid var(--border,#e5e7eb); background: transparent; cursor: pointer;
+}
+.sprint-range-btn.active { background: #1F497D; color: #fff; border-color: #1F497D; }
+.sprint-stat-chip {
+  background: var(--surface,#f9f9f9); border: 1px solid var(--border,#e5e7eb);
+  border-radius: 8px; padding: 8px 14px; min-width: 90px;
+}
+.sprint-stat-chip .sv { font-size: 1.4rem; font-weight: 700; line-height: 1.2; }
+.sprint-stat-chip .sl { font-size: 0.75rem; color: #888; }
+.diff-section-label { font-weight: 600; margin: 12px 0 6px; font-size: 0.9rem; }
+.diff-row-reg { background: #fff5f5; }
+.diff-row-fix { background: #f0fff4; }
+</style>
+
+<script>
+// ── Sprint summary ──────────────────────────────────────────────
+function _isoDate(d) { return d.toISOString().slice(0,10); }
+
+function loadSprint(days, btn) {
+  document.querySelectorAll('.sprint-range-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+
+  const to   = new Date();
+  const from = new Date(to); from.setDate(from.getDate() - (days - 1));
+  const url  = `/api/stats/sprint?from_date=${_isoDate(from)}&to_date=${_isoDate(to)}`;
+
+  document.getElementById('sprint-stats').innerHTML = '<span style="color:#aaa">Loading…</span>';
+  document.getElementById('sprint-chart').innerHTML = '';
+
+  fetch(url).then(r => r.json()).then(d => {
+    const prCls = d.pass_rate >= 90 ? 'color-pass' : d.pass_rate >= 70 ? 'color-warn' : 'color-fail';
+    document.getElementById('sprint-stats').innerHTML = `
+      <div class="sprint-stat-chip"><div class="sv">${d.tests_run}</div><div class="sl">Runs</div></div>
+      <div class="sprint-stat-chip"><div class="sv ${prCls}">${d.pass_rate}%</div><div class="sl">Pass rate</div></div>
+      <div class="sprint-stat-chip"><div class="sv">${d.unique_test_ids}</div><div class="sl">Unique tests</div></div>
+      <div class="sprint-stat-chip"><div class="sv color-fail">${d.defects_raised}</div><div class="sl">Defects raised</div></div>
+      <div class="sprint-stat-chip"><div class="sv color-pass">+${d.coverage_delta}</div><div class="sl">New coverage</div></div>
+    `;
+    _renderDailyChart(d.daily || []);
+  }).catch(() => {
+    document.getElementById('sprint-stats').innerHTML = '<span style="color:#aaa">No data</span>';
+  });
+}
+
+function _renderDailyChart(daily) {
+  if (!daily.length) return;
+  const w = 400, h = 44, n = daily.length;
+  const pts = daily.map((d, i) => {
+    const x = n > 1 ? Math.round(i / (n-1) * w) : w/2;
+    const y = Math.round((1 - d.pass_rate/100) * h * 0.8 + h * 0.1);
+    return `${x},${y}`;
+  }).join(' ');
+  const dots = daily.map((d, i) => {
+    const x = n > 1 ? Math.round(i / (n-1) * w) : w/2;
+    const y = Math.round((1 - d.pass_rate/100) * h * 0.8 + h * 0.1);
+    return `<circle cx="${x}" cy="${y}" r="3" fill="#1F497D"><title>${d.date}: ${d.pass_rate}%</title></circle>`;
+  }).join('');
+  document.getElementById('sprint-chart').innerHTML =
+    `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="max-width:100%;display:block">
+      <line x1="0" y1="${h*0.1}" x2="${w}" y2="${h*0.1}" stroke="#e0e0e0" stroke-width="1"/>
+      <line x1="0" y1="${h*0.9}" x2="${w}" y2="${h*0.9}" stroke="#e0e0e0" stroke-width="1"/>
+      <polyline fill="none" stroke="#1F497D" stroke-width="2" points="${pts}"/>
+      ${dots}
+    </svg>`;
+}
+
+loadSprint(7, null);
+
+// ── Compare / Run diff ─────────────────────────────────────────
+let _selectedRuns = [];
+
+function onRunCheck(cb) {
+  if (cb.checked) {
+    if (_selectedRuns.length >= 2) {
+      cb.checked = false;
+      return;
+    }
+    _selectedRuns.push({id: cb.dataset.runId, label: cb.dataset.label});
+  } else {
+    _selectedRuns = _selectedRuns.filter(r => r.id !== cb.dataset.runId);
+  }
+  const btn  = document.getElementById('compare-btn');
+  const hint = document.getElementById('compare-hint');
+  if (_selectedRuns.length === 2) {
+    btn.style.display = '';
+    hint.style.display = 'none';
+  } else {
+    btn.style.display = 'none';
+    hint.style.display = '';
+    hint.textContent = _selectedRuns.length === 1 ? 'Select 1 more to compare' : 'Select 2 runs to compare';
+  }
+}
+
+function compareSelected() {
+  if (_selectedRuns.length < 2) return;
+  const [a, b] = _selectedRuns;
+  document.getElementById('diff-title').textContent = `${a.label}  vs  ${b.label}`;
+  document.getElementById('diff-body').innerHTML = '<p style="color:#aaa">Loading diff…</p>';
+  document.getElementById('diff-modal').style.display = '';
+
+  fetch(`/api/runs/diff?a=${encodeURIComponent(a.id)}&b=${encodeURIComponent(b.id)}`)
+    .then(r => r.json())
+    .then(d => {
+      if (d.detail) { document.getElementById('diff-body').innerHTML = `<p style="color:red">${d.detail}</p>`; return; }
+      let html = `<div style="display:flex;gap:18px;margin-bottom:12px;font-size:0.85rem;flex-wrap:wrap">
+        <span>Run A: <strong>${d.run_a.test_id}</strong> ${d.run_a.date} — ${d.run_a.pass_rate}%</span>
+        <span>Run B: <strong>${d.run_b.test_id}</strong> ${d.run_b.date} — ${d.run_b.pass_rate}%</span>
+      </div>`;
+
+      if (d.regressions.length) {
+        html += `<div class="diff-section-label" style="color:#b91c1c">🔴 Regressions (${d.regressions.length}) — was PASS, now FAIL</div>`;
+        html += '<table role="grid" style="font-size:0.82rem"><thead><tr><th>Test</th><th>Step</th><th>Description</th></tr></thead><tbody>';
+        d.regressions.forEach(r => {
+          html += `<tr class="diff-row-reg"><td>${r.test_id}</td><td>${r.step_num}</td><td>${r.description}</td></tr>`;
+        });
+        html += '</tbody></table>';
+      }
+      if (d.fixes.length) {
+        html += `<div class="diff-section-label" style="color:#166534">🟢 Fixed (${d.fixes.length}) — was FAIL, now PASS</div>`;
+        html += '<table role="grid" style="font-size:0.82rem"><thead><tr><th>Test</th><th>Step</th><th>Description</th></tr></thead><tbody>';
+        d.fixes.forEach(r => {
+          html += `<tr class="diff-row-fix"><td>${r.test_id}</td><td>${r.step_num}</td><td>${r.description}</td></tr>`;
+        });
+        html += '</tbody></table>';
+      }
+      if (!d.regressions.length && !d.fixes.length) {
+        html += `<p style="color:#2e7d32;font-weight:600">✓ No regressions or fixes — runs are identical in outcome.</p>`;
+      }
+      html += `<div style="margin-top:12px;font-size:0.82rem;color:#888">
+        Unchanged: ${d.unchanged_pass} passing · ${d.unchanged_fail} still failing ·
+        ${d.added.length} added · ${d.removed.length} removed
+      </div>`;
+      document.getElementById('diff-body').innerHTML = html;
+    })
+    .catch(e => { document.getElementById('diff-body').innerHTML = `<p style="color:red">Error: ${e}</p>`; });
+}
+
+function closeDiffModal() {
+  document.getElementById('diff-modal').style.display = 'none';
+}
+document.getElementById('diff-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeDiffModal();
+});
+</script>
+
+{% endif %}
+{% endblock %}

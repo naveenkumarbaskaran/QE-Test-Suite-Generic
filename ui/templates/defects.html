@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% set active = "defects" %}
+{% block title %}Defects — QE Test Suite{% endblock %}
+{% block page_title %}Defects{% endblock %}
+
+{% block content %}
+
+{% if not defects %}
+<article style="text-align:center;padding:3rem;border:2px dashed #ccc;border-radius:8px">
+  <h3 style="color:#999">No defects logged yet</h3>
+  <p>Use <code>/raise-defect &lt;test-id&gt; step &lt;N&gt;</code> in Claude Code,<br>
+  or click <strong>Raise Defect</strong> on a test case detail page.</p>
+  <p style="font-size:0.85rem;color:#aaa">Saved to <code>workspace/test-results/defects/</code> as JSON + markdown.</p>
+</article>
+{% else %}
+
+{% set critical_count = defects | selectattr('age_status','equalto','critical') | list | length %}
+{% set stale_count    = defects | selectattr('age_status','equalto','stale')    | list | length %}
+{% set fresh_count    = defects | selectattr('age_status','equalto','fresh')    | list | length %}
+{% set ii_count       = defects | selectattr('ii_id') | list | length %}
+
+<!-- Summary bar -->
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+  <span style="font-weight:600;font-size:0.9rem">{{ defects|length }} defect{% if defects|length != 1 %}s{% endif %}</span>
+  {% if critical_count %}
+  <span class="badge age-critical">🔴 {{ critical_count }} critical (&gt;5d)</span>
+  {% endif %}
+  {% if stale_count %}
+  <span class="badge age-stale">🟡 {{ stale_count }} stale (2–5d)</span>
+  {% endif %}
+  {% if fresh_count %}
+  <span class="badge age-fresh">🟢 {{ fresh_count }} fresh</span>
+  {% endif %}
+  {% if ii_count %}
+  <span class="badge" style="background:#e0e7ff;color:#3730a3">🎫 {{ ii_count }} in ServiceNow</span>
+  {% endif %}
+  <span style="color:#aaa;font-size:0.82rem;margin-left:auto">Click a row to expand · sorted critical-first</span>
+</div>
+
+<div style="overflow-x:auto">
+<table role="grid" id="defect-table">
+  <thead>
+    <tr>
+      <th>Test ID</th><th>Step</th><th>Reported</th><th>By</th><th>Age</th>
+      <th>Priority</th><th>Status</th><th>Title</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for d in defects %}
+    {% set step_n = d.step_num if d.step_num is defined else d.get('step','') %}
+    <tr class="defect-row" onclick="toggleDefect(this)" style="cursor:pointer"
+        data-body="{{ d.body | default('') | replace('"', '&quot;') | replace('\n', '&#10;') }}">
+      <td><a href="/catalog/{{ d.test_id }}" onclick="event.stopPropagation()">{{ d.test_id }}</a></td>
+      <td style="white-space:nowrap">
+        {% if d.run_id %}
+          <a href="/runs#{{ d.run_id }}" title="Run: {{ d.run_id }}" onclick="event.stopPropagation()">Step {{ step_n }}</a>
+        {% else %}
+          Step {{ step_n }}
+        {% endif %}
+      </td>
+      <td style="white-space:nowrap">{{ d.date }}</td>
+      <td style="white-space:nowrap;font-size:0.85rem">
+        {% if d.user_id %}
+          <span title="{{ d.tester | default('') }}">{{ d.user_id }}</span>
+        {% elif d.tester %}
+          {{ d.tester.split(' ')[0] }}
+        {% else %}—{% endif %}
+      </td>
+      <td style="white-space:nowrap">
+        {% set ag = d.age_status | default('fresh') %}
+        {% if ag == 'critical' %}
+          <span class="badge age-critical">{{ d.age_days }}d</span>
+        {% elif ag == 'stale' %}
+          <span class="badge age-stale">{{ d.age_days }}d</span>
+        {% else %}
+          <span class="badge age-fresh">{{ d.age_days }}d</span>
+        {% endif %}
+      </td>
+      <td>
+        {% set p = d.priority | default('') | lower %}
+        {% if p == 'critical' %}<span class="badge badge-priority-critical">Critical</span>
+        {% elif p == 'high' %}<span class="badge badge-priority-high">High</span>
+        {% elif p == 'low' %}<span class="badge badge-priority-low">Low</span>
+        {% else %}<span class="badge badge-priority-medium">Medium</span>{% endif %}
+      </td>
+      <td style="white-space:nowrap">
+        {% if d.ii_id %}
+          <!-- Has ServiceNow Internal Incident -->
+          <span class="badge ii-badge" title="ServiceNow II: {{ d.ii_id }}">
+            🎫 {{ d.ii_id }}
+            {% if d.ii_status %} · {{ d.ii_status }}{% endif %}
+          </span>
+        {% elif d.jira_key %}
+          <span class="badge badge-partial" title="Jira ticket raised">{{ d.jira_key }}</span>
+        {% else %}
+          <span class="badge" style="background:#f3f4f6;color:#6b7280">draft</span>
+        {% endif %}
+      </td>
+      <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.title | default(d.get('summary','')) }}</td>
+      <td>
+        <button onclick="event.stopPropagation();copyDefect(this)"
+                data-body="{{ d.body | default('') | replace('"', '&quot;') | replace('\n', '&#10;') }}"
+                style="padding:0.2rem 0.7rem;font-size:0.8rem;white-space:nowrap">Copy</button>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<!-- Failure linkage summary -->
+<div id="failure-links" style="margin-top:2rem">
+  <h3>Linked Test Failures</h3>
+  <div id="failure-links-body" style="color:#aaa;font-size:0.9rem">Loading…</div>
+</div>
+
+<style>
+.age-critical { background:#fee2e2;color:#b91c1c;border-radius:4px;padding:2px 7px;font-size:0.78rem;font-weight:600 }
+.age-stale    { background:#fef3c7;color:#92400e;border-radius:4px;padding:2px 7px;font-size:0.78rem;font-weight:600 }
+.age-fresh    { background:#dcfce7;color:#166534;border-radius:4px;padding:2px 7px;font-size:0.78rem;font-weight:600 }
+.ii-badge     { background:#e0e7ff;color:#3730a3;border-radius:4px;padding:2px 7px;font-size:0.78rem;font-weight:600 }
+.badge-priority-critical { background:#fee2e2;color:#b91c1c;border-radius:4px;padding:2px 7px;font-size:0.78rem;font-weight:600 }
+.badge-priority-high     { background:#fef3c7;color:#92400e;border-radius:4px;padding:2px 7px;font-size:0.78rem;font-weight:600 }
+.badge-priority-medium   { background:#e0f2fe;color:#0369a1;border-radius:4px;padding:2px 7px;font-size:0.78rem;font-weight:600 }
+.badge-priority-low      { background:#f3f4f6;color:#6b7280;border-radius:4px;padding:2px 7px;font-size:0.78rem;font-weight:600 }
+pre.defect-body { background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;padding:1rem;
+  font-size:0.82rem;white-space:pre-wrap;word-break:break-word;margin:0.5rem 0 }
+</style>
+
+<script>
+function toggleDefect(row) {
+  const next = row.nextElementSibling;
+  if (next && next.classList.contains('defect-body-row')) {
+    next.remove();
+    return;
+  }
+  const body = row.dataset.body.replace(/&#10;/g, '\n').replace(/&quot;/g, '"');
+  const tr = document.createElement('tr');
+  tr.className = 'defect-body-row';
+  const td = document.createElement('td');
+  td.colSpan = 9;
+  const pre = document.createElement('pre');
+  pre.className = 'defect-body';
+  pre.textContent = body || '(no draft body saved)';
+  td.appendChild(pre);
+  tr.appendChild(td);
+  row.after(tr);
+}
+
+function copyDefect(btn) {
+  const body = btn.dataset.body.replace(/&#10;/g, '\n').replace(/&quot;/g, '"');
+  navigator.clipboard.writeText(body).then(() => {
+    const orig = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  });
+}
+
+// Load failure linkage: tests with runs that have failures and defects raised
+fetch('/api/defects/linked-failures')
+  .then(r => r.json())
+  .then(data => {
+    const el = document.getElementById('failure-links-body');
+    const items = data.items || [];
+    if (!items.length) {
+      el.textContent = 'No linked failures — all defects are standalone drafts.';
+      return;
+    }
+    let html = '<table role="grid" style="font-size:0.88rem"><thead><tr>'
+      + '<th>Test ID</th><th>Run Date</th><th>Failing Steps</th><th>Defects Raised</th><th>Unraised Failures</th>'
+      + '</tr></thead><tbody>';
+    for (const it of items) {
+      const unraised = it.fail_steps - it.defects_raised;
+      html += `<tr>
+        <td><a href="/catalog/${it.test_id}">${it.test_id}</a></td>
+        <td>${it.run_date}</td>
+        <td><span class="badge badge-fail">${it.fail_steps} fail</span></td>
+        <td>${it.defects_raised > 0 ? `<span class="badge age-fresh">${it.defects_raised} raised</span>` : '—'}</td>
+        <td>${unraised > 0 ? `<span class="badge age-critical">${unraised} unraised</span>` : '<span class="badge age-fresh">✓ all raised</span>'}</td>
+      </tr>`;
+    }
+    html += '</tbody></table>';
+    el.innerHTML = html;
+  })
+  .catch(() => { document.getElementById('failure-links-body').textContent = 'No run data available.'; });
+</script>
+{% endif %}
+{% endblock %}
