@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% set active = "e2e" %}
+{% block title %}Generate E2E Test — QE Test Suite{% endblock %}
+{% block page_title %}Generate End-to-End Test{% endblock %}
+
+{% block content %}
+<p style="color:#666">
+  Generate a multi-app, multi-role E2E test case covering a complete business scenario
+  (notification → order → confirm → close). Streams output in real time.
+</p>
+
+<div style="max-width:680px">
+
+  <label>
+    Scenario Description <span style="color:var(--fail-red)">*</span>
+    <textarea id="e2e-scenario" rows="3"
+      placeholder="e.g., Full reactive maintenance lifecycle — notification raised by technician, order planned and approved by planner, executed and confirmed, then TECO and closed"
+      style="width:100%;margin-top:0.3rem"></textarea>
+  </label>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:0.8rem">
+    <label>
+      Primary Order Type
+      <select id="e2e-ordertype" style="margin-top:0.3rem">
+        <option value="">— Any / Not specified —</option>
+        {% for code, label in order_types.items() %}
+        <option value="{{ code }}">{{ code }} — {{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Scope
+      <select id="e2e-scope" style="margin-top:0.3rem">
+        <option value="full">Full lifecycle (Notification → Close)</option>
+        <option value="order-only">Order only (Create → Close)</option>
+        <option value="notification">Notification → Order creation</option>
+        <option value="execution">Execution only (Confirm → TECO)</option>
+        <option value="approval">Approval workflow focus</option>
+      </select>
+    </label>
+  </div>
+
+  <label style="margin-top:0.8rem;display:block">
+    Roles involved
+    <div style="display:flex;gap:1.2rem;margin-top:0.5rem;flex-wrap:wrap">
+      {% for r in roles %}
+      <label style="display:flex;align-items:center;gap:0.4rem;font-weight:normal;cursor:pointer">
+        <input type="checkbox" id="e2e-role-{{ r }}" value="{{ r }}" checked
+               style="width:auto;margin:0"> {{ role_labels[r] }}
+      </label>
+      {% endfor %}
+    </div>
+  </label>
+
+  <label style="margin-top:0.8rem;display:block">
+    Additional context <span style="color:#aaa;font-size:0.85rem">(optional)</span>
+    <input type="text" id="e2e-context"
+           placeholder="e.g., include material components, stock requisition, external operations"
+           style="margin-top:0.3rem">
+  </label>
+
+  <div style="display:flex;gap:0.75rem;margin-top:1.2rem;align-items:center">
+    <button onclick="submitE2E()" style="padding:0.5rem 1.5rem">&#x21C4; Generate E2E Test</button>
+    <button onclick="clearOutput()" class="secondary" style="padding:0.5rem 1rem">Clear</button>
+  </div>
+</div>
+
+<div id="output-container" style="display:none;margin-top:1.5rem">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem">
+    <strong id="output-label" style="color:var(--primary-blue)"></strong>
+    <span id="run-status"></span>
+  </div>
+  <pre id="skill-output" class="skill-output"></pre>
+</div>
+
+<script>
+let activeSource = null;
+
+function submitE2E() {
+  const scenario   = document.getElementById('e2e-scenario').value.trim();
+  const orderType  = document.getElementById('e2e-ordertype').value;
+  const scope      = document.getElementById('e2e-scope').value;
+  const context    = document.getElementById('e2e-context').value.trim();
+
+  if (!scenario) { alert('Please enter a scenario description.'); return; }
+
+  const roles = ['MAINTENANCE_PLANNER','MAINT_SUPERVISOR','MAINTENANCE_TECHNICIAN']
+    .filter(r => document.getElementById('e2e-role-' + r)?.checked)
+    .map(r => r.replace('MAINTENANCE_', '').replace('MAINT_', '').toLowerCase());
+
+  let args = scenario;
+  if (orderType) args += ', order type ' + orderType;
+  if (scope !== 'full') args += ', scope: ' + scope;
+  if (roles.length < 3) args += ', roles: ' + roles.join(', ');
+  if (context) args += '. ' + context;
+
+  const output    = document.getElementById('skill-output');
+  const container = document.getElementById('output-container');
+  const label     = document.getElementById('output-label');
+  const status    = document.getElementById('run-status');
+  output.textContent = '';
+  container.style.display = 'block';
+  label.textContent = '/generate-e2e ' + args.substring(0, 80) + (args.length > 80 ? '…' : '');
+  status.innerHTML = '<span class="badge badge-partial">Running…</span>';
+  output.textContent = 'Starting /generate-e2e...\n';
+  container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  const url = '/api/skill/run?skill=generate-e2e&args=' + encodeURIComponent(args);
+  const es  = new EventSource(url);
+  activeSource = es;
+  es.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'text') {
+      output.textContent += msg.text;
+      output.scrollTop = output.scrollHeight;
+    } else if (msg.type === 'done') {
+      es.close(); activeSource = null;
+      status.innerHTML = '<span class="badge badge-pass">Done</span>';
+      output.textContent += '\n[Done — exit ' + msg.exit_code + ']';
+    } else if (msg.type === 'error') {
+      es.close(); activeSource = null;
+      status.innerHTML = '<span class="badge badge-fail">Error</span>';
+      output.textContent += '\n[Error: ' + msg.message + ']';
+    }
+  };
+  es.onerror = () => { es.close(); activeSource = null; };
+}
+
+function clearOutput() {
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  document.getElementById('skill-output').textContent = '';
+  document.getElementById('output-container').style.display = 'none';
+  document.getElementById('run-status').innerHTML = '';
+}
+</script>
+{% endblock %}

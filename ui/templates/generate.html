@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% set active = "generate" %}
+{% block title %}Generate Test — QE Test Suite{% endblock %}
+{% block page_title %}Generate Test Case{% endblock %}
+
+{% block content %}
+<p style="color:#666">Describe the scenario below, choose order type and role, then click Generate.
+  Output streams in real time via Claude Code.</p>
+
+<div style="max-width:640px">
+  <label>
+    Scenario Description <span style="color:var(--fail-red)">*</span>
+    <textarea id="gen-scenario" rows="3"
+      placeholder="e.g., Create a standard order, submit for approval, fulfill and complete, release it, confirm operations, then TECO"
+      style="width:100%;margin-top:0.3rem"></textarea>
+  </label>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:0.8rem">
+    <label>
+      Order Type
+      <select id="gen-ordertype" style="margin-top:0.3rem">
+        <option value="">— Any / Not specified —</option>
+        {% for code, label in order_types.items() %}
+        <option value="{{ code }}">{{ code }} — {{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Role
+      <select id="gen-role" style="margin-top:0.3rem">
+        <option value="">— Any / Not specified —</option>
+        {% for r in roles %}
+        <option value="{{ r }}">{{ role_labels[r] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+
+  <label style="margin-top:0.8rem;display:block">
+    App Name <span style="color:#aaa;font-size:0.85rem">(optional)</span>
+    <input type="text" id="gen-app" placeholder="e.g., Order List (ORD-LIST)"
+           style="margin-top:0.3rem">
+  </label>
+
+  <div style="display:flex;gap:0.75rem;margin-top:1rem;align-items:center">
+    <button onclick="submitGenerate()" style="padding:0.5rem 1.5rem">▶ Generate Test Case</button>
+    <button onclick="clearOutput()" class="secondary" style="padding:0.5rem 1rem">Clear</button>
+  </div>
+</div>
+
+<div id="output-container" style="display:none;margin-top:1.5rem">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem">
+    <strong id="output-label" style="color:var(--primary-blue)"></strong>
+  </div>
+  <pre id="skill-output" class="skill-output"></pre>
+</div>
+
+<script>
+let activeSource = null;
+
+function submitGenerate() {
+  const scenario  = document.getElementById('gen-scenario').value.trim();
+  const orderType = document.getElementById('gen-ordertype').value;
+  const role      = document.getElementById('gen-role').value;
+  const app       = document.getElementById('gen-app').value.trim();
+
+  if (!scenario) { alert('Please enter a scenario description.'); return; }
+
+  let args = scenario;
+  if (role)      args += ' for ' + role;
+  if (orderType) args += ', order type ' + orderType;
+  if (app)       args += ', app: ' + app;
+
+  const output    = document.getElementById('skill-output');
+  const container = document.getElementById('output-container');
+  const label     = document.getElementById('output-label');
+  output.textContent = '';
+  container.style.display = 'block';
+  label.textContent = '/generate-test ' + args;
+  output.textContent = 'Starting /generate-test...\n';
+
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  const url = '/api/skill/run?skill=generate-test&args=' + encodeURIComponent(args);
+  const es  = new EventSource(url);
+  activeSource = es;
+  es.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'text') { output.textContent += msg.text; output.scrollTop = output.scrollHeight; }
+    else if (msg.type === 'done') { es.close(); activeSource = null; output.textContent += '\n[Done — exit ' + msg.exit_code + ']'; }
+    else if (msg.type === 'error') { es.close(); activeSource = null; output.textContent += '\n[Error: ' + msg.message + ']'; }
+  };
+  es.onerror = () => { es.close(); activeSource = null; };
+}
+
+function clearOutput() {
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  document.getElementById('skill-output').textContent = '';
+  document.getElementById('output-container').style.display = 'none';
+}
+</script>
+{% endblock %}

@@ -1,0 +1,960 @@
+{% extends "base.html" %}
+{% set active = "bruno" %}
+{% block title %}Bruno API Runner — QE Test Suite{% endblock %}
+{% block page_title %}Bruno API Runner{% endblock %}
+
+{% block content %}
+<div style="max-width:1080px;margin:0 auto">
+
+{% if not collections %}
+<!-- Empty state -->
+<div style="text-align:center;padding:60px 24px">
+  <div style="font-size:48px;margin-bottom:16px">🔌</div>
+  <div style="font-size:18px;font-weight:600;color:var(--text-1);margin-bottom:8px">No Bruno collections found</div>
+  <div style="font-size:13px;color:var(--text-2);margin-bottom:24px">
+    No collections exist yet in <code>workspace/bruno-collections/</code>.<br>
+    Use <code>/generate-bruno</code> in the skills page to create one.
+  </div>
+  <a href="/skills" style="display:inline-flex;align-items:center;gap:6px;padding:10px 20px;border-radius:8px;background:var(--accent);color:#fff;text-decoration:none;font-size:13px;font-weight:500">
+    → Go to Skills
+  </a>
+</div>
+{% else %}
+
+<!-- Top bar: summary cards -->
+<div id="summary-cards" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px">
+  <div class="stat-card" id="card-total">
+    <div class="stat-label">Requests</div>
+    <div class="stat-value" id="sum-total">—</div>
+  </div>
+  <div class="stat-card" id="card-pass">
+    <div class="stat-label">Passed</div>
+    <div class="stat-value" id="sum-pass" style="color:#2e7d32">—</div>
+  </div>
+  <div class="stat-card" id="card-fail">
+    <div class="stat-label">Failed</div>
+    <div class="stat-value" id="sum-fail" style="color:#c62828">—</div>
+  </div>
+  <div class="stat-card" id="card-time">
+    <div class="stat-label">Duration</div>
+    <div class="stat-value" id="sum-time">—</div>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:flex-start">
+
+<!-- ── LEFT: config panel ── -->
+<div style="background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px">
+
+  <div style="font-size:12px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.5px">Configuration</div>
+
+  <!-- Collection picker -->
+  <div>
+    <label style="font-size:12px;color:var(--text-2);display:block;margin-bottom:5px">Collection</label>
+    <select id="sel-collection" onchange="onCollectionChange()"
+      style="width:100%;padding:7px 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1);font-size:13px">
+      <option value="">— pick a collection —</option>
+      {% for c in collections %}
+      <option value="{{ c.name }}"
+              data-folders="{{ c.folders | join(',') }}"
+              data-envs="{{ c.envs | join(',') }}"
+              data-req-count="{{ c.req_count }}">
+        {{ c.name }} ({{ c.req_count }} req)
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <!-- Folder picker -->
+  <div>
+    <label style="font-size:12px;color:var(--text-2);display:block;margin-bottom:5px">Folder / Scope</label>
+    <select id="sel-folder" disabled
+      style="width:100%;padding:7px 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1);font-size:13px">
+      <option value="">— select collection first —</option>
+    </select>
+  </div>
+
+  <!-- Environment picker -->
+  <div>
+    <label style="font-size:12px;color:var(--text-2);display:block;margin-bottom:5px">Environment</label>
+    <select id="sel-env" disabled
+      style="width:100%;padding:7px 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1);font-size:13px">
+      <option value="">— select collection first —</option>
+    </select>
+  </div>
+
+  <!-- Password -->
+  <div>
+    <label style="font-size:12px;color:var(--text-2);display:block;margin-bottom:5px">
+      API Password
+      <span style="font-size:11px;color:var(--text-3);font-weight:400">(not stored to disk)</span>
+    </label>
+    <div style="display:flex;gap:6px">
+      <input type="password" id="inp-password" placeholder="API_COM_PWD_0397" disabled
+        oninput="onPasswordInput()"
+        style="flex:1;padding:7px 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1);font-size:13px;box-sizing:border-box">
+      <button id="btn-toggle-pwd" onclick="togglePasswordVisibility()" disabled title="Show/hide password"
+        style="padding:7px 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1);cursor:pointer;font-size:15px">👁</button>
+    </div>
+    <label style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer;font-size:11px;color:var(--text-3)">
+      <input type="checkbox" id="chk-remember-pwd" onchange="onRememberPwdChange()"
+        style="accent-color:var(--accent);cursor:pointer">
+      Remember for this session
+    </label>
+  </div>
+
+  <!-- Actions -->
+  <div style="display:flex;gap:8px;padding-top:4px">
+    <button id="btn-run" onclick="runBruno()" disabled
+      style="flex:1;padding:9px 0;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;border:none;background:var(--accent);color:#fff">
+      ▶ Run
+    </button>
+    <button onclick="showEnvVars()" id="btn-env" disabled title="View environment variables"
+      style="padding:9px 14px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1)">
+      🔑
+    </button>
+    <button onclick="clearAll()"
+      style="padding:9px 14px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1)">
+      ✕
+    </button>
+  </div>
+
+  <!-- Animated progress bar (visible while running) -->
+  <div id="bruno-progress" style="display:none;height:3px;border-radius:2px;background:var(--border);overflow:hidden;margin-top:2px">
+    <div id="bruno-progress-fill" style="height:100%;background:var(--accent);width:0%;transition:width .3s"></div>
+  </div>
+
+  <!-- Run info -->
+  <div id="run-info" style="display:none;padding-top:4px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2);line-height:1.8">
+    <div><span style="color:var(--text-3)">Collection:</span> <strong id="info-col"></strong></div>
+    <div><span style="color:var(--text-3)">Folder:</span> <strong id="info-folder"></strong></div>
+    <div><span style="color:var(--text-3)">Environment:</span> <strong id="info-env"></strong></div>
+    <div id="info-status"></div>
+  </div>
+
+</div>
+
+<!-- ── RIGHT: results panel ── -->
+<div style="display:flex;flex-direction:column;gap:12px;min-height:520px">
+
+  <!-- Tabs + actions row -->
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+    <div style="display:flex;gap:2px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:3px;width:fit-content">
+      <button onclick="switchTab('requests')" id="tab-requests"
+        style="padding:5px 14px;border-radius:6px;font-size:12px;font-weight:500;cursor:pointer;border:none;background:var(--accent);color:#fff">
+        Requests
+      </button>
+      <button onclick="switchTab('log')" id="tab-log"
+        style="padding:5px 14px;border-radius:6px;font-size:12px;font-weight:500;cursor:pointer;border:none;background:transparent;color:var(--text-2)">
+        Raw Log
+      </button>
+    </div>
+    <div style="display:flex;gap:6px">
+      <button id="btn-ask-quinn" onclick="askQuinn()" style="display:none;padding:5px 12px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;border:none;background:#7c3aed;color:#fff;align-items:center;gap:5px">
+        <svg width="13" height="13" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0">
+          <path d="M16 1 Q19 12 16 16 Q13 12 16 1Z" fill="#F5A623"/>
+          <path d="M31 16 Q20 19 16 16 Q20 13 31 16Z" fill="#F5A623"/>
+          <path d="M16 31 Q13 20 16 16 Q19 20 16 31Z" fill="#F5A623"/>
+          <path d="M1 16 Q12 13 16 16 Q12 19 1 16Z" fill="#F5A623"/>
+        </svg>
+        Ask Quinn to fix
+      </button>
+      <button onclick="downloadLog()" id="btn-dl-log" style="display:none;padding:5px 12px;border-radius:7px;font-size:12px;font-weight:500;cursor:pointer;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1)">
+        ⬇ Log
+      </button>
+    </div>
+  </div>
+
+  <!-- Requests tab -->
+  <div id="pane-requests" style="flex:1">
+    <div id="request-placeholder" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:400px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;color:var(--text-3)">
+      <div style="font-size:32px;margin-bottom:10px">🧪</div>
+      <div style="font-size:13px">Select a collection and click Run to see results</div>
+    </div>
+    <div id="request-list" style="display:none;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;overflow:hidden">
+      <div id="request-rows"></div>
+    </div>
+  </div>
+
+  <!-- Raw log tab -->
+  <div id="pane-log" style="display:none;flex:1">
+    <pre id="bruno-output"
+      style="margin:0;padding:16px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;font-size:12px;line-height:1.6;overflow-y:auto;min-height:400px;max-height:580px;white-space:pre-wrap;color:var(--text-1)">Select a collection and click Run to start.</pre>
+  </div>
+
+</div><!-- /right -->
+
+</div><!-- /grid -->
+
+<!-- Env Vars Modal -->
+<div id="modal-env" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center">
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;width:520px;max-height:75vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,.3)">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border);background:var(--surface-2);border-radius:12px 12px 0 0">
+      <strong style="font-size:14px;color:var(--text)">🔑 Environment Variables</strong>
+      <button onclick="closeModal('modal-env')" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-2)">✕</button>
+    </div>
+    <div id="env-vars-body" style="overflow-y:auto;padding:16px;font-size:12px;font-family:monospace;line-height:1.8;color:var(--text)"></div>
+  </div>
+</div>
+
+<!-- Ask Quinn Modal -->
+<div id="modal-dhruv" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center">
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;width:640px;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,.3)">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border);background:var(--surface-2);border-radius:12px 12px 0 0">
+      <strong style="font-size:14px;display:flex;align-items:center;gap:6px;color:var(--text)">
+        <svg width="14" height="14" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M16 1 Q19 12 16 16 Q13 12 16 1Z" fill="#F5A623"/>
+          <path d="M31 16 Q20 19 16 16 Q20 13 31 16Z" fill="#F5A623"/>
+          <path d="M16 31 Q13 20 16 16 Q19 20 16 31Z" fill="#F5A623"/>
+          <path d="M1 16 Q12 13 16 16 Q12 19 1 16Z" fill="#F5A623"/>
+        </svg>
+        Quinn — AI Fix Suggestions
+      </strong>
+      <button onclick="closeModal('modal-dhruv')" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-2)">✕</button>
+    </div>
+    <div id="dhruv-body" style="overflow-y:auto;padding:16px;font-size:13px;line-height:1.7;white-space:pre-wrap;color:var(--text)"></div>
+    <div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px">
+      <button onclick="openAskClaude()" style="padding:7px 14px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;border:none;background:#7c3aed;color:#fff;display:flex;align-items:center;gap:5px">
+        <svg width="12" height="12" viewBox="0 0 32 32"><path d="M16 1 Q19 12 16 16 Q13 12 16 1Z" fill="#F5A623"/><path d="M31 16 Q20 19 16 16 Q20 13 31 16Z" fill="#F5A623"/><path d="M16 31 Q13 20 16 16 Q19 20 16 31Z" fill="#F5A623"/><path d="M1 16 Q12 13 16 16 Q12 19 1 16Z" fill="#F5A623"/></svg>
+        Open in Ask Quinn
+      </button>
+      <button onclick="closeModal('modal-dhruv')" style="padding:7px 14px;border-radius:7px;font-size:12px;cursor:pointer;border:1px solid var(--border);background:var(--surface-2);color:var(--text-1)">
+        Close
+      </button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+</div>
+
+<style>
+.stat-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.stat-label {
+  font-size: 11px;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  margin-bottom: 4px;
+}
+.stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+.req-row {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  gap: 10px;
+  cursor: pointer;
+  transition: background .12s;
+}
+.req-row:last-child { border-bottom: none; }
+.req-row:hover { background: var(--surface-2); }
+.req-row.pass .req-status { color: var(--pass-green,#256F3A); font-weight: 700; }
+.req-row.fail .req-status { color: var(--fail-red,#BB0000); font-weight: 700; }
+.req-row.pending .req-status { color: var(--text-3); }
+.req-method {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  min-width: 38px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.method-get    { background: #e3f2fd; color: #1565c0; }
+.method-post   { background: #e8f5e9; color: #2e7d32; }
+.method-patch  { background: #fff3e0; color: #e65100; }
+.method-delete { background: #fce4ec; color: #c62828; }
+.method-put    { background: #f3e5f5; color: #6a1b9a; }
+[data-theme="dark"] .method-get    { background: #0d2440; color: #4DB1FF; }
+[data-theme="dark"] .method-post   { background: #0d2414; color: #4caf79; }
+[data-theme="dark"] .method-patch  { background: #2a1500; color: #ff8a50; }
+[data-theme="dark"] .method-delete { background: #2d0f0f; color: #ef9a9a; }
+[data-theme="dark"] .method-put    { background: #1a0a2e; color: #ce93d8; }
+.req-name { flex: 1; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.req-folder { font-size: 11px; color: var(--text-3); flex-shrink: 0; }
+.req-time { font-size: 11px; color: var(--text-3); flex-shrink: 0; min-width: 52px; text-align: right; }
+.req-status { font-size: 12px; flex-shrink: 0; min-width: 48px; text-align: right; }
+.req-detail {
+  display: none;
+  padding: 12px 16px 14px 60px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.req-detail.open { display: block; }
+.req-detail pre {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 11px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow-y: auto;
+}
+</style>
+
+<script>
+let activeSource = null;
+let _requests = [];
+let _startTime = 0;
+let _runTimer  = null;
+let _activeTab = 'requests';
+let _currentRunId = null;
+let _eventIdx = 0;
+const BRUNO_RUN_KEY  = 'eam_bruno_run_id';
+const BRUNO_LAST_KEY = 'eam_bruno_last_run';
+const BRUNO_PWD_KEY  = 'eam_bruno_session_pwd';
+
+// ── On page load: restore last run counts, reconnect if in-progress ─
+window.addEventListener('DOMContentLoaded', () => {
+  _restoreLastRun();
+  const saved = localStorage.getItem(BRUNO_RUN_KEY);
+  if (saved) _reconnect(saved);
+});
+
+async function _reconnect(runId) {
+  // Check if run still exists server-side
+  try {
+    const r = await fetch('/api/bruno/stream?run_id=' + runId + '&after=0', { method: 'HEAD' });
+    if (!r.ok) { localStorage.removeItem(BRUNO_RUN_KEY); return; }
+  } catch { return; }
+  _currentRunId = runId;
+  _eventIdx = 0;
+  _startTime = Date.now();
+  _runTimer = setInterval(updateTimer, 200);
+  const btn = document.getElementById('btn-run');
+  btn.disabled = true; btn.textContent = '⟳ Running…';
+  _showProgress(true);
+  document.getElementById('run-info').style.display = 'block';
+  setInfoStatus('<span style="color:var(--accent);font-weight:600">⟳ Reconnecting…</span>');
+  _streamRun(runId, 0);
+}
+
+function _showProgress(on) {
+  const bar = document.getElementById('bruno-progress');
+  if (!bar) return;
+  bar.style.display = on ? 'block' : 'none';
+  if (on) _animateProgress();
+}
+
+let _progressVal = 0;
+function _animateProgress() {
+  if (!document.getElementById('bruno-progress')?.offsetParent) return;
+  _progressVal = Math.min(_progressVal + (100 - _progressVal) * 0.04 + 0.3, 95);
+  const fill = document.getElementById('bruno-progress-fill');
+  if (fill) fill.style.width = _progressVal + '%';
+  if (document.getElementById('btn-run')?.textContent?.includes('Running'))
+    requestAnimationFrame(_animateProgress);
+}
+
+function _finishProgress() {
+  const fill = document.getElementById('bruno-progress-fill');
+  if (fill) fill.style.width = '100%';
+  setTimeout(() => _showProgress(false), 600);
+  _progressVal = 0;
+}
+
+function _saveLastRun(collection, folder, env, pass, fail, total, elapsed) {
+  localStorage.setItem(BRUNO_LAST_KEY, JSON.stringify({ collection, folder, env, pass, fail, total, elapsed, ts: Date.now() }));
+}
+
+function _restoreLastRun() {
+  try {
+    const raw = localStorage.getItem(BRUNO_LAST_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    const ageMin = Math.round((Date.now() - d.ts) / 60000);
+    const ageLabel = ageMin < 60 ? `${ageMin}m ago` : `${Math.round(ageMin/60)}h ago`;
+    document.getElementById('sum-total').textContent = d.total ?? '—';
+    document.getElementById('sum-pass').textContent  = d.pass  ?? '—';
+    document.getElementById('sum-fail').textContent  = d.fail  ?? '—';
+    document.getElementById('sum-time').textContent  = d.elapsed ? d.elapsed + 's' : '—';
+    // Dim the cards to signal these are historical
+    ['card-total','card-pass','card-fail','card-time'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.opacity = '0.65';
+    });
+    // Add "last run" sub-label to Requests card
+    const totalCard = document.getElementById('card-total');
+    if (totalCard && !totalCard.querySelector('.last-run-label')) {
+      const lbl = document.createElement('div');
+      lbl.className = 'last-run-label';
+      lbl.style.cssText = 'font-size:10px;color:var(--text-3);margin-top:2px';
+      lbl.textContent = `Last run ${ageLabel} · ${d.collection}${d.folder && d.folder !== 'ALL' ? '/' + d.folder : ''}`;
+      totalCard.appendChild(lbl);
+    }
+  } catch {}
+}
+
+function _clearLastRunDim() {
+  ['card-total','card-pass','card-fail','card-time'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.style.opacity = '1'; }
+  });
+  const lbl = document.querySelector('.last-run-label');
+  if (lbl) lbl.remove();
+}
+
+async function runBruno() {
+  const collection = document.getElementById('sel-collection').value;
+  const folder     = document.getElementById('sel-folder').value;
+  const env        = document.getElementById('sel-env').value;
+  const password   = document.getElementById('inp-password').value;
+  if (!collection) { alert('Select a collection.'); return; }
+
+  // Reset state
+  _requests = []; _pendingReq = null; _eventIdx = 0;
+  renderRequests();
+  _clearLastRunDim();
+  document.getElementById('bruno-output').textContent = 'Starting run…\n';
+  document.getElementById('sum-total').textContent = '—';
+  document.getElementById('sum-pass').textContent  = '—';
+  document.getElementById('sum-fail').textContent  = '—';
+  document.getElementById('sum-time').textContent  = '—';
+
+  const runInfo = document.getElementById('run-info');
+  runInfo.style.display = 'block';
+  document.getElementById('info-col').textContent    = collection;
+  document.getElementById('info-folder').textContent = folder || 'ALL';
+  document.getElementById('info-env').textContent    = env;
+  setInfoStatus('<span style="color:var(--accent);font-weight:600">⟳ Running…</span>');
+
+  const btn = document.getElementById('btn-run');
+  btn.disabled = true; btn.textContent = '⟳ Running…';
+  _showProgress(true);
+  _startTime = Date.now();
+  _runTimer  = setInterval(updateTimer, 200);
+
+  if (activeSource) { activeSource.close(); activeSource = null; }
+
+  // Start run server-side → get run_id → stream
+  const params = new URLSearchParams({ collection, folder: folder || '', env, password });
+  const res = await fetch('/api/bruno/start?' + params, { method: 'POST' });
+  if (!res.ok) {
+    setInfoStatus('<span style="color:var(--fail-red,#BB0000)">✗ Failed to start run</span>');
+    btn.disabled = false; btn.textContent = '▶ Run';
+    _finishProgress();
+    return;
+  }
+  const { run_id } = await res.json();
+  _currentRunId = run_id;
+  localStorage.setItem(BRUNO_RUN_KEY, run_id);
+  _streamRun(run_id, 0);
+}
+
+function _streamRun(runId, after) {
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  let rawLog = document.getElementById('bruno-output').textContent || '';
+  const es = new EventSource('/api/bruno/stream?run_id=' + runId + '&after=' + after);
+  activeSource = es;
+  let idx = after;
+
+  es.onmessage = (e) => {
+    idx++;
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'text') {
+      rawLog += msg.text;
+      document.getElementById('bruno-output').textContent = rawLog;
+      const logEl = document.getElementById('bruno-output');
+      logEl.scrollTop = logEl.scrollHeight;
+      parseRawLine(msg.text);
+    } else if (msg.type === 'report') {
+      // Structured JSON report from bru — populates Requests tab accurately
+      _applyJsonReport(msg.data);
+    } else if (msg.type === 'done') {
+      es.close(); activeSource = null;
+      clearInterval(_runTimer);
+      localStorage.removeItem(BRUNO_RUN_KEY);
+      _finishProgress();
+      const elapsed = ((Date.now() - _startTime) / 1000).toFixed(1);
+      document.getElementById('sum-time').textContent = elapsed + 's';
+      const pass = _requests.filter(r => r.status === 'pass').length;
+      const fail = _requests.filter(r => r.status === 'fail').length;
+      const ok   = msg.exit_code === 0;
+      _saveLastRun(
+        document.getElementById('info-col').textContent,
+        document.getElementById('info-folder').textContent,
+        document.getElementById('info-env').textContent,
+        pass, fail, _requests.length, elapsed
+      );
+      setInfoStatus(ok
+        ? `<span style="color:var(--pass-green,#256F3A);font-weight:600">✓ Passed (${pass}/${_requests.length})</span>`
+        : `<span style="color:var(--fail-red,#BB0000);font-weight:600">✗ Failed — ${fail} failure(s)</span>`);
+      const btn = document.getElementById('btn-run');
+      btn.disabled = false; btn.textContent = '▶ Run';
+      rawLog += `\n[Done — exit ${msg.exit_code} — ${elapsed}s]`;
+      document.getElementById('bruno-output').textContent = rawLog;
+      renderRequests(); updateSummaryLive();
+      // Show utility buttons after run
+      document.getElementById('btn-dl-log').style.display = 'inline-block';
+      if (!ok) document.getElementById('btn-ask-dhruv').style.display = 'flex';
+      if (typeof pushNotification === 'function') {
+        pushNotification('Bruno run complete',
+          ok ? `✓ ${pass}/${_requests.length} passed` : `✗ ${fail} failure(s)`);
+      }
+    } else if (msg.type === 'error') {
+      es.close(); activeSource = null;
+      clearInterval(_runTimer);
+      localStorage.removeItem(BRUNO_RUN_KEY);
+      _finishProgress();
+      setInfoStatus('<span style="color:var(--fail-red,#BB0000);font-weight:600">✗ Error: ' + (msg.message||'') + '</span>');
+      const btn = document.getElementById('btn-run');
+      btn.disabled = false; btn.textContent = '▶ Run';
+    }
+  };
+
+  es.onerror = () => {
+    es.close(); activeSource = null;
+    // Don't clear localStorage — process may still be running server-side
+    clearInterval(_runTimer);
+    setInfoStatus('<span style="color:#e65100;font-weight:600">⚠ Connection lost — run continues in background</span>');
+    const btn = document.getElementById('btn-run');
+    btn.disabled = false; btn.textContent = '↺ Reconnect';
+    btn.onclick = () => _reconnect(_currentRunId);
+    _finishProgress();
+  };
+}function switchTab(tab) {
+  _activeTab = tab;
+  document.getElementById('pane-requests').style.display = tab === 'requests' ? 'flex'  : 'none';
+  document.getElementById('pane-log').style.display      = tab === 'log'      ? 'block' : 'none';
+  const tabs = ['requests', 'log'];
+  tabs.forEach(t => {
+    const btn = document.getElementById('tab-' + t);
+    if (t === tab) {
+      btn.style.background = 'var(--accent)';
+      btn.style.color      = '#fff';
+    } else {
+      btn.style.background = 'transparent';
+      btn.style.color      = 'var(--text-2)';
+    }
+  });
+}
+
+
+
+function onCollectionChange() {
+  const sel = document.getElementById('sel-collection');
+  const opt = sel.options[sel.selectedIndex];
+  const folderSel = document.getElementById('sel-folder');
+  const envSel    = document.getElementById('sel-env');
+  const pwdInput  = document.getElementById('inp-password');
+  const runBtn    = document.getElementById('btn-run');
+
+  if (!opt.value) {
+    folderSel.innerHTML = '<option value="">— select collection first —</option>';
+    folderSel.disabled = true;
+    envSel.innerHTML = '<option value="">— select collection first —</option>';
+    envSel.disabled = true;
+    pwdInput.disabled = true;
+    runBtn.disabled = true;
+    return;
+  }
+
+  const folders = opt.dataset.folders ? opt.dataset.folders.split(',').filter(Boolean) : [];
+  folderSel.innerHTML = '<option value="ALL">ALL — entire collection</option>';
+  folders.forEach(f => {
+    folderSel.innerHTML += `<option value="${f}">${f}</option>`;
+  });
+  folderSel.disabled = false;
+
+  const envs = opt.dataset.envs ? opt.dataset.envs.split(',').filter(Boolean) : [];
+  envSel.innerHTML = '';
+  if (envs.length === 0) {
+    envSel.innerHTML = '<option value="">No environments</option>';
+  } else {
+    envs.forEach(e => { envSel.innerHTML += `<option value="${e}">${e}</option>`; });
+  }
+  envSel.disabled = false;
+  pwdInput.disabled = false;
+  document.getElementById('btn-toggle-pwd').disabled = false;
+  document.getElementById('btn-env').disabled = false;
+  runBtn.disabled = false;
+
+  // Restore remembered password for this session
+  const savedPwd = sessionStorage.getItem(BRUNO_PWD_KEY);
+  if (savedPwd) {
+    pwdInput.value = savedPwd;
+    document.getElementById('chk-remember-pwd').checked = true;
+  }
+}
+
+function _h(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function _methodClass(method) {
+  return 'method-' + (method || 'get').toLowerCase();
+}
+
+function _addOrUpdateRequest(req) {
+  const idx = _requests.findIndex(r => r.folder === req.folder && r.name === req.name);
+  if (idx >= 0) {
+    _requests[idx] = { ..._requests[idx], ...req };
+  } else {
+    _requests.push(req);
+  }
+  renderRequests();
+  updateSummaryLive();
+}
+
+function renderRequests() {
+  const placeholder = document.getElementById('request-placeholder');
+  const listDiv     = document.getElementById('request-list');
+  const rows        = document.getElementById('request-rows');
+  if (_requests.length === 0) {
+    placeholder.style.display = 'flex';
+    listDiv.style.display     = 'none';
+    return;
+  }
+  placeholder.style.display = 'none';
+  listDiv.style.display     = 'block';
+
+  const byFolder = {};
+  _requests.forEach(r => {
+    (byFolder[r.folder || ''] = byFolder[r.folder || ''] || []).push(r);
+  });
+
+  let html = '';
+  Object.entries(byFolder).forEach(([folder, reqs]) => {
+    const fPass = reqs.filter(r => r.status === 'pass').length;
+    const fFail = reqs.filter(r => r.status === 'fail').length;
+    const fCol  = fFail > 0 ? '#c62828' : (fPass > 0 ? '#2e7d32' : 'var(--text-3)');
+    html += `<div style="padding:7px 16px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:11px;color:var(--text-2);display:flex;align-items:center;justify-content:space-between">
+      <span style="font-weight:600;text-transform:uppercase;letter-spacing:.4px">${folder || 'Root'}</span>
+      <span style="color:${fCol};font-weight:600">${fPass} pass / ${fFail} fail</span>
+    </div>`;
+    reqs.forEach((r, ri) => {
+      const rowClass = r.status === 'pass' ? 'pass' : r.status === 'fail' ? 'fail' : 'pending';
+      const statusLabel = r.status === 'pass' ? '✓ Pass' : r.status === 'fail' ? '✗ Fail' : r.status === 'running' ? '⟳' : '—';
+      const safeId = `req-${folder.replace(/\W/g,'')}-${ri}`;
+      const codeColor = r.statusCode >= 400 ? '#c62828' : r.statusCode >= 200 && r.statusCode < 300 ? '#2e7d32' : 'var(--text-2)';
+      const codeLabel = r.statusCode ? `<span style="font-size:11px;color:${codeColor};font-weight:600;margin-left:6px">${r.statusCode} ${r.statusText||''}</span>` : '';
+      const allChecks = [...(r.tests||[]), ...(r.assertions||[])];
+      const failCount = allChecks.filter(x=>!x.pass).length;
+      const checkLabel = allChecks.length ? `${allChecks.length - failCount}/${allChecks.length}` : '';
+
+      // Detail panel
+      let detailHtml = '';
+
+      // Tests + assertions
+      if (allChecks.length) {
+        detailHtml += `<div style="margin-bottom:10px">`;
+        allChecks.forEach(t => {
+          detailHtml += `<div style="font-size:12px;color:${t.pass?'var(--pass-green,#256F3A)':'var(--fail-red,#BB0000)'};padding:2px 0;display:flex;gap:6px">
+            <span style="flex-shrink:0">${t.pass?'✓':'✕'}</span>
+            <span>${t.name}${!t.pass && t.error ? `<br><span style="font-size:11px;color:var(--text-3);padding-left:4px">${t.error}</span>` : ''}</span>
+          </div>`;
+        });
+        detailHtml += `</div>`;
+      }
+
+      // Request URL + headers
+      if (r.reqUrl) {
+        detailHtml += `<details style="margin-bottom:6px"><summary style="font-size:11px;font-weight:600;color:var(--text-2);cursor:pointer;user-select:none">Request</summary>
+          <div style="font-size:11px;color:var(--text-3);margin-top:4px;word-break:break-all">${_h(r.method)} ${_h(r.reqUrl)}</div>`;
+        if (r.reqHeaders && Object.keys(r.reqHeaders).length) {
+          const hRows = Object.entries(r.reqHeaders).filter(([,v])=>v!=null)
+            .map(([k,v])=>`<tr><td style="color:var(--text-3);padding:1px 8px 1px 0;white-space:nowrap">${_h(k)}</td><td style="word-break:break-all">${_h(v)}</td></tr>`).join('');
+          detailHtml += `<table style="font-size:11px;margin-top:4px;width:100%">${hRows}</table>`;
+        }
+        detailHtml += `</details>`;
+      }
+
+      // Response headers + body
+      if (r.respBody !== undefined) {
+        let bodyStr = '';
+        if (typeof r.respBody === 'object' && r.respBody !== null) {
+          bodyStr = JSON.stringify(r.respBody, null, 2);
+        } else if (typeof r.respBody === 'string') {
+          bodyStr = r.respBody.startsWith('<') ? r.respBody.slice(0, 300) + (r.respBody.length > 300 ? '\n…(HTML truncated)' : '') : r.respBody.slice(0, 1000);
+        }
+        // Escape HTML so SAP error pages don't inject <style> tags into the DOM
+        const safeBody = bodyStr.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        detailHtml += `<details><summary style="font-size:11px;font-weight:600;color:var(--text-2);cursor:pointer;user-select:none">Response body</summary>
+          <pre style="font-size:11px;margin:4px 0 0;max-height:200px;overflow-y:auto;background:var(--surface-2);padding:8px;border-radius:6px;white-space:pre-wrap">${safeBody}</pre>
+        </details>`;
+      }
+
+      html += `<div class="req-row ${rowClass}" onclick="toggleDetail('${safeId}')">
+        <span class="req-method ${_methodClass(r.method)}">${(r.method||'HTTP').toUpperCase()}</span>
+        <span class="req-name">${r.name}${codeLabel}</span>
+        <span class="req-folder" style="color:var(--text-3);font-size:11px">${checkLabel}</span>
+        <span class="req-time">${r.time_ms != null ? r.time_ms + 'ms' : ''}</span>
+        <span class="req-status">${statusLabel}</span>
+      </div>
+      <div class="req-detail" id="${safeId}" style="padding:${detailHtml?'10px 16px':'0'}">${detailHtml}</div>`;
+    });
+  });
+  rows.innerHTML = html;
+}
+
+function toggleDetail(id) {
+  const d = document.getElementById(id);
+  if (d) d.classList.toggle('open');
+}
+
+
+function updateSummaryLive() {
+  const total = _requests.length;
+  const pass  = _requests.filter(r => r.status === 'pass').length;
+  const fail  = _requests.filter(r => r.status === 'fail').length;
+  document.getElementById('sum-total').textContent = total || '—';
+  document.getElementById('sum-pass').textContent  = total ? pass : '—';
+  document.getElementById('sum-fail').textContent  = total ? fail : '—';
+}
+
+function updateTimer() {
+  if (!_startTime) return;
+  const elapsed = ((Date.now() - _startTime) / 1000).toFixed(1);
+  document.getElementById('sum-time').textContent = elapsed + 's';
+}
+
+function setInfoStatus(html) {
+  document.getElementById('info-status').innerHTML = html;
+}
+
+// Parse bru CLI streaming output to extract per-request results
+let _pendingReq = null;
+
+// bru default text output format (v3.x):
+//   "01-Create-Order/Get CSRF (401 Unauthorized) - 1149 ms"  ← request result line
+//   "   ✓ Status code is 200"  ← passing test
+//   "   ✕ Status code is 201 Created"  ← failing test
+//   "   ✓ res.status: equals 200"  ← assertion
+function parseRawLine(text) {
+  const lines = text.split('\n');
+  lines.forEach(line => {
+    const raw = line;
+    line = line.trim();
+    if (!line) return;
+
+    // Request result: "folder/Name (STATUS CODE Text) - NNN ms"
+    // e.g. "01-Create-Order/Get CSRF (401 Unauthorized) - 1149 ms"
+    const reqM = line.match(/^(.+?)\s+\((\d{3}[^)]*)\)\s+-\s+(\d+)\s*ms$/);
+    if (reqM) {
+      const fullPath = reqM[1];
+      const statusCode = parseInt(reqM[2]);
+      const time_ms = parseInt(reqM[3]);
+      const slashIdx = fullPath.lastIndexOf('/');
+      const folder = slashIdx >= 0 ? fullPath.slice(0, slashIdx) : '';
+      const name   = slashIdx >= 0 ? fullPath.slice(slashIdx + 1) : fullPath;
+      const ok = statusCode >= 200 && statusCode < 300;
+      _pendingReq = { folder, name, method: 'HTTP', status: ok ? 'pass' : 'pending', time_ms, statusCode, tests: [], assertions: [] };
+      _addOrUpdateRequest({ ..._pendingReq });
+      return;
+    }
+
+    // Test result: "   ✓ test name" or "   ✕ test name"
+    const testPass = line.match(/^[✓✔]\s+(.+)/);
+    const testFail = line.match(/^[✗✕✘×]\s+(.+)/);
+    if ((testPass || testFail) && _pendingReq) {
+      (testPass ? _pendingReq.tests : (_pendingReq.tests = _pendingReq.tests||[])).push({
+        name: (testPass||testFail)[1], pass: !!testPass
+      });
+      if (testFail) _pendingReq.status = 'fail';
+      _addOrUpdateRequest({ ..._pendingReq });
+      return;
+    }
+
+    // Live counters update from summary table rows: "│ Requests      │ 5 (2 Failed, 3 Skipped) │"
+    const reqSumM = line.match(/Requests\s*[│|]\s*(\d+)/i);
+    if (reqSumM) {
+      document.getElementById('sum-total').textContent = reqSumM[1];
+    }
+  });
+}
+
+function _applyJsonReport(report) {
+  // bru JSON format: [{iterationIndex, results:[{name, test:{filename}, request, response, testResults, assertionResults, runDuration}]}]
+  _requests = [];
+  const iterations = Array.isArray(report) ? report : [report];
+  iterations.forEach(iteration => {
+    const results = (iteration && iteration.results) || [];
+    results.forEach(r => {
+      const allTests  = r.testResults || [];
+      const allAssert = r.assertionResults || [];
+      const hasFail   = [...allTests, ...allAssert].some(x => x.status === 'fail');
+
+      // Extract folder + name from test.filename ("01-Create-Order/Get CSRF.bru")
+      // or from r.path, or r.name
+      let folder = r.path ? r.path.replace(/\/[^/]+\.bru$/, '') : '';
+      let name   = r.name || '';
+      if (!folder && !name && r.test && r.test.filename) {
+        const fn  = r.test.filename;          // "01-Create-Order/Get CSRF.bru"
+        const slash = fn.lastIndexOf('/');
+        folder = slash >= 0 ? fn.slice(0, slash) : '';
+        name   = fn.slice(slash + 1).replace(/\.bru$/, '');
+      } else if (!name && r.test && r.test.filename) {
+        name = r.test.filename.replace(/\.bru$/, '').replace(/^.*\//, '');
+      }
+
+      _requests.push({
+        folder,
+        name,
+        method: (r.request && r.request.method) || 'HTTP',
+        status: hasFail ? 'fail' : 'pass',
+        time_ms: r.runDuration ? Math.round(r.runDuration * 1000) : (r.response && r.response.responseTime),
+        statusCode: r.response && r.response.status,
+        statusText: r.response && r.response.statusText,
+        tests: allTests.map(t => ({ name: t.description, pass: t.status === 'pass', error: t.error })),
+        assertions: allAssert.map(a => ({ name: `${a.lhsExpr} ${a.rhsExpr}`, pass: a.status === 'pass', error: a.error })),
+        reqUrl: r.request && r.request.url,
+        reqHeaders: r.request && r.request.headers,
+        respHeaders: r.response && r.response.headers,
+        respBody: r.response && r.response.data,
+      });
+    });
+  });
+  renderRequests();
+  updateSummaryLive();
+}
+
+function clearAll() {
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  clearInterval(_runTimer);
+  _requests = [];
+  _pendingReq = null;
+  renderRequests();
+  document.getElementById('bruno-output').textContent = 'Select a collection and click Run to start.';
+  document.getElementById('run-info').style.display = 'none';
+  document.getElementById('sum-total').textContent = '—';
+  document.getElementById('sum-pass').textContent  = '—';
+  document.getElementById('sum-fail').textContent  = '—';
+  document.getElementById('sum-time').textContent  = '—';
+  document.getElementById('inp-password').value    = '';
+  document.getElementById('btn-run').disabled      = false;
+  document.getElementById('btn-run').textContent   = '▶ Run';
+  document.getElementById('btn-dl-log').style.display = 'none';
+  document.getElementById('btn-ask-dhruv').style.display = 'none';
+  _showProgress(false);
+  _currentRunId = null;
+  localStorage.removeItem(BRUNO_RUN_KEY);
+}
+
+function downloadLog() {
+  const text = document.getElementById('bruno-output').textContent;
+  const ts = new Date().toISOString().slice(0,19).replace(/:/g,'-');
+  const blob = new Blob([text], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `bruno-run-${ts}.log`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function showEnvVars() {
+  const col = document.getElementById('sel-collection').value;
+  const env = document.getElementById('sel-env').value;
+  if (!col || !env) { alert('Select a collection and environment first.'); return; }
+  fetch(`/api/bruno/env?collection=${encodeURIComponent(col)}&env=${encodeURIComponent(env)}`)
+    .then(r => r.json())
+    .then(data => {
+      const body = document.getElementById('env-vars-body');
+      if (!data.vars || Object.keys(data.vars).length === 0) {
+        body.innerHTML = '<div style="color:var(--text-3)">No variables found in this environment.</div>';
+      } else {
+        body.innerHTML = Object.entries(data.vars).map(([k, v]) => {
+          const isPwd = /pass|pwd|secret|token/i.test(k);
+          const valStr = isPwd ? '<span style="color:var(--text-3)">••••••••</span>'
+                                : `<span style="color:var(--accent)">${v || '<em style="color:var(--text-3)">(empty)</em>'}</span>`;
+          return `<div style="display:flex;gap:12px;padding:4px 0;border-bottom:1px solid var(--border)">
+            <span style="color:var(--text);font-weight:500;min-width:220px;flex-shrink:0">${k}</span>
+            <span style="word-break:break-all">${valStr}</span>
+          </div>`;
+        }).join('');
+      }
+      openModal('modal-env');
+    })
+    .catch(() => { alert('Could not load env vars.'); });
+}
+
+let _dhruvPrompt = '';
+function askQuinn() {
+  const col    = document.getElementById('sel-collection').value;
+  const folder = document.getElementById('sel-folder').value || 'ALL';
+  const env    = document.getElementById('sel-env').value;
+  const log    = document.getElementById('bruno-output').textContent;
+
+  const failed = _requests.filter(r => r.status === 'fail');
+
+  let summary = `Collection: ${col} / Folder: ${folder} / Env: ${env}\n\n`;
+
+  if (failed.length) {
+    summary = `Bruno API run failed — ${failed.length} request(s) failed.\n` + summary;
+    summary += 'Failed requests:\n';
+    failed.forEach(r => {
+      summary += `\n• ${r.folder ? r.folder + '/' : ''}${r.name}`;
+      if (r.statusCode) summary += ` — HTTP ${r.statusCode}`;
+      const failedChecks = [...(r.tests||[]), ...(r.assertions||[])].filter(t => !t.pass);
+      failedChecks.forEach(c => { summary += `\n  ✕ ${c.name}`; });
+    });
+  } else {
+    // No structured data — use raw log (run completed with exit 1)
+    summary = `Bruno API run failed (exit code 1).\n` + summary;
+    summary += 'Raw failure output:\n' + log.split('\n').filter(l =>
+      /✕|FAIL|error|failed|Expected|expected/i.test(l)
+    ).slice(0, 40).join('\n');
+  }
+
+  summary += '\n\nFull raw log (last 60 lines):\n' + log.split('\n').slice(-60).join('\n');
+
+  _dhruvPrompt = `I ran a Bruno API test collection and got failures. Please analyse and suggest specific fixes — check for auth issues (wrong credentials/env vars), wrong API endpoints, test assertion mismatches, or missing headers.\n\n${summary}`;
+
+  document.getElementById('dhruv-body').textContent = 'Click "Open in Ask Claude" to get Quinn\'s analysis.\n\n---\n\n' + summary.slice(0, 900) + (summary.length > 900 ? '\n…(truncated)' : '');
+  openModal('modal-dhruv');
+}
+
+function openAskClaude() {
+  if (!_dhruvPrompt) return;
+  sessionStorage.setItem('dhruv_prefill', _dhruvPrompt);
+  window.location.href = '/agent';
+}
+
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (el) { el.style.display = 'flex'; }
+}
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) { el.style.display = 'none'; }
+}
+
+function onPasswordInput() {
+  if (document.getElementById('chk-remember-pwd').checked) {
+    const val = document.getElementById('inp-password').value;
+    if (val) sessionStorage.setItem(BRUNO_PWD_KEY, val);
+    else sessionStorage.removeItem(BRUNO_PWD_KEY);
+  }
+}
+
+function onRememberPwdChange() {
+  const chk = document.getElementById('chk-remember-pwd').checked;
+  const val = document.getElementById('inp-password').value;
+  if (chk && val) sessionStorage.setItem(BRUNO_PWD_KEY, val);
+  else if (!chk) sessionStorage.removeItem(BRUNO_PWD_KEY);
+}
+
+function togglePasswordVisibility() {
+  const inp = document.getElementById('inp-password');
+  const btn = document.getElementById('btn-toggle-pwd');
+  if (inp.type === 'password') { inp.type = 'text'; btn.textContent = '🙈'; }
+  else { inp.type = 'password'; btn.textContent = '👁'; }
+}
+</script>
+{% endblock %}
