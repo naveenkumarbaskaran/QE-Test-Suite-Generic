@@ -1,0 +1,1094 @@
+{% extends "base.html" %}
+{% block title %}Chat — QE Test Suite{% endblock %}
+{% block page_title %}Chat with Claude{% endblock %}
+
+{% block content %}
+<style>
+  #page-content { padding: 0 !important; display: flex; flex-direction: column; height: 100%; }
+</style>
+
+<div class="chat-shell" style="height:100%;display:flex;flex-direction:column">
+
+  <!-- Session tabs -->
+  <div class="chat-tabs" id="chat-tabs"></div>
+
+  <!-- Messages area -->
+  <div class="chat-messages" id="chat-messages" style="flex:1;overflow-y:auto">
+    <!-- Welcome message (shown only on empty sessions) -->
+    <div class="chat-msg assistant" id="welcome-msg">
+      <div class="chat-avatar">✦</div>
+      <div>
+        <div class="chat-bubble">
+          <strong>Hey{% if profile.first_name %} {{ profile.first_name }}{% endif %}!</strong> I'm your EAM QE companion.<br><br>
+          Ask me anything, run skills with <code>/skill-name args</code>, or pick a suggestion below.<br><br>
+          <span style="color:var(--text-3);font-size:12px">Try: <em>/generate-test</em> · <em>/coverage-gap</em> · <em>/whats-next</em></span>
+        </div>
+        <div class="chat-meta">Claude · QE Test Suite</div>
+      </div>
+    </div>
+  </div><!-- /chat-messages -->
+
+  <!-- Input area -->
+  <div class="chat-input-area">
+    <div class="chat-suggestions" id="suggestions">
+      <span class="chat-suggestion" onclick="sendSuggestion('/whats-next')">⚡ What\'s next?</span>
+      <span class="chat-suggestion" onclick="sendSuggestion('/standup-prep')">☀ Standup prep</span>
+      <span class="chat-suggestion" onclick="sendSuggestion('/coverage-gap')">◼ Coverage gap</span>
+      <span class="chat-suggestion" onclick="sendSuggestion('/generate-test')">✦ Generate test</span>
+      <span class="chat-suggestion" onclick="sendSuggestion('/my-stats')">📊 My stats</span>
+      <span class="chat-suggestion" onclick="sendSuggestion('/session-context')">🔍 What\'s in this session?</span>
+    </div>
+
+    <div style="position:relative">
+      <div class="chat-autocomplete" id="autocomplete" style="display:none"></div>
+    </div>
+
+    <div class="chat-input-row">
+      <textarea id="chat-input"
+                placeholder="Type a message or /skill-name…"
+                rows="1"
+                onkeydown="handleKey(event)"
+                oninput="handleInput(this)"></textarea>
+      <button class="chat-send-btn" id="send-btn" onclick="sendMessage()" title="Send (Enter)">↑</button>
+    </div>
+    <div style="font-size:11px;color:var(--text-3);margin-top:6px;text-align:center">
+      <kbd style="font-size:10px;padding:1px 5px;border:1px solid var(--border);border-radius:3px">Enter</kbd> to send ·
+      <kbd style="font-size:10px;padding:1px 5px;border:1px solid var(--border);border-radius:3px">Shift+Enter</kbd> for new line ·
+      <kbd style="font-size:10px;padding:1px 5px;border:1px solid var(--border);border-radius:3px">↑↓</kbd> autocomplete
+    </div>
+  </div>
+
+</div><!-- /chat-shell -->
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ════════════════════════════════════════════════════════════════════
+// SESSION MANAGEMENT — up to 3 concurrent named sessions
+// ════════════════════════════════════════════════════════════════════
+const SESSIONS_KEY      = 'eam_pm_sessions';
+const ACTIVE_SESSION_KEY = 'eam_pm_active_session';
+const MAX_SESSIONS = 4; // 1 main + 3 skill tabs
+
+function loadSessions() {
+  try { return JSON.parse(localStorage.getItem(SESSIONS_KEY) || 'null') || null; } catch(e) { return null; }
+}
+function saveSessions(sessions) {
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
+}
+function getActiveId() {
+  return sessionStorage.getItem(ACTIVE_SESSION_KEY);
+}
+function setActiveId(id) {
+  sessionStorage.setItem(ACTIVE_SESSION_KEY, id);
+}
+
+function ensureSessions() {
+  let sessions = loadSessions();
+  if (!sessions || !sessions.length) {
+    sessions = [{ id: 'chat-main', label: 'Chat', history: '', runId: null, runIdx: 0, unread: 0, createdAt: Date.now() }];
+    saveSessions(sessions);
+  }
+  return sessions;
+}
+
+function getSession(id) {
+  return ensureSessions().find(s => s.id === id);
+}
+
+function updateSession(id, patch) {
+  const sessions = ensureSessions();
+  const idx = sessions.findIndex(s => s.id === id);
+  if (idx >= 0) Object.assign(sessions[idx], patch);
+  saveSessions(sessions);
+}
+
+function addSession(label, id) {
+  const sessions = ensureSessions();
+  if (sessions.length >= MAX_SESSIONS) {
+    // Don't evict — tell user they're at the limit
+    showToast('Max ' + (MAX_SESSIONS - 1) + ' skill tabs open. Close a tab first.', 'warn');
+    return null;
+  }
+  const newId = id || ('session-' + Date.now().toString(36));
+  sessions.push({ id: newId, label, history: '', runId: null, runIdx: 0, unread: 0, createdAt: Date.now() });
+  saveSessions(sessions);
+  return newId;
+}
+
+function removeSession(id) {
+  if (id === 'chat-main') return; // can't close main chat
+  const sessions = ensureSessions().filter(s => s.id !== id);
+  if (!sessions.length) sessions.push({ id: 'chat-main', label: 'Chat', history: '', runId: null, runIdx: 0, unread: 0, createdAt: Date.now() });
+  saveSessions(sessions);
+  // If we removed active, switch to first
+  if (getActiveId() === id) setActiveId(sessions[0].id);
+}
+
+// ════════════════════════════════════════════════════════════════════
+// TAB RENDERING
+// ════════════════════════════════════════════════════════════════════
+function renderTabs() {
+  const sessions = ensureSessions();
+  const activeId = getActiveId() || sessions[0].id;
+  const bar = document.getElementById('chat-tabs');
+
+  // Count messages per session (from history HTML)
+  const msgCount = (html) => {
+    if (!html) return 0;
+    return (html.match(/class="chat-msg user"/g) || []).length;
+  };
+
+  bar.innerHTML = sessions.map(s => {
+    const isActive = s.id === activeId;
+    const isRunning = !!s.runId;
+    const canClose = s.id !== 'chat-main';
+    const count = msgCount(s.history);
+    const sub = isRunning ? 'Running…' : (count > 0 ? count + (count === 1 ? ' message' : ' messages') : 'Ready');
+    return `
+      <div class="chat-tab ${isActive ? 'active' : ''}" onclick="switchSession('${s.id}')" data-session="${s.id}">
+        <div class="chat-tab-inner">
+          <div class="chat-tab-row">
+            ${isRunning ? '<span class="chat-tab-running"></span>' : ''}
+            <span class="chat-tab-label">${escHtml(s.label)}</span>
+            ${s.unread > 0 && !isActive ? `<span class="chat-tab-badge">${s.unread}</span>` : ''}
+          </div>
+          <div class="chat-tab-sub">${sub}</div>
+        </div>
+        ${canClose ? `<span class="chat-tab-close" onclick="closeTab(event,'${s.id}')" title="Close">×</span>` : ''}
+      </div>
+    `;
+  }).join('');
+
+  // New tab button (only show if below max)
+  const atMax = sessions.length >= MAX_SESSIONS;
+  bar.innerHTML += `<div class="chat-tab-new ${atMax ? 'disabled' : ''}" onclick="${atMax ? '' : 'newChatTab()'}" title="${atMax ? 'Max ' + (MAX_SESSIONS-1) + ' skill tabs' : 'New session'}">+</div>`;
+}
+
+function escHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function closeTab(e, id) {
+  e.stopPropagation();
+  removeSession(id);
+  renderTabs();
+  loadSessionView(getActiveId() || 'chat-main');
+}
+
+function newChatTab() {
+  const sessions = ensureSessions();
+  if (sessions.length >= MAX_SESSIONS) {
+    showToast('Max ' + (MAX_SESSIONS - 1) + ' skill tabs open. Close a tab first.', 'warn');
+    return;
+  }
+  const id = addSession('Chat ' + sessions.length);
+  if (!id) return;
+  setActiveId(id);
+  renderTabs();
+  loadSessionView(id);
+}
+
+// ════════════════════════════════════════════════════════════════════
+// SESSION VIEW SWITCH
+// ════════════════════════════════════════════════════════════════════
+function switchSession(id) {
+  if (getActiveId() === id) return;
+  // Save current session state first
+  const curId = getActiveId();
+  if (curId) {
+    saveCurrentHistory(curId);
+  }
+  setActiveId(id);
+  // Clear unread
+  updateSession(id, { unread: 0 });
+  renderTabs();
+  loadSessionView(id);
+}
+
+function saveCurrentHistory(sessionId) {
+  const msgs = document.getElementById('chat-messages');
+  const clone = msgs.cloneNode(true);
+  const w = clone.querySelector('#welcome-msg');
+  if (w) w.remove();
+  clone.querySelectorAll('.chat-thinking').forEach(el => el.closest('.chat-msg')?.remove());
+  clone.querySelectorAll('.chat-cancel-wrap').forEach(el => el.remove());
+  const html = clone.innerHTML.trim();
+  updateSession(sessionId, { history: html });
+}
+
+function loadSessionView(sessionId) {
+  // Reset local run state
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  activeRunId  = null;
+  activeRunIdx = 0;
+  _pendingCancel = false;
+  currentAssistantBubble = null;
+  currentAssistantText   = '';
+  // Always clean up cancel buttons and typing indicators from DOM
+  if (activeCancelBtn && activeCancelBtn.parentNode) activeCancelBtn.remove();
+  activeCancelBtn = null;
+  document.querySelectorAll('#chat-messages .chat-cancel-wrap').forEach(el => el.remove());
+
+  const session = getSession(sessionId);
+  const msgs = document.getElementById('chat-messages');
+
+  if (!session || !session.history) {
+    const isMainChat = sessionId === 'chat-main';
+    // Show appropriate welcome based on tab type
+    msgs.innerHTML = `
+      <div class="chat-msg assistant" id="welcome-msg">
+        <div class="chat-avatar">✦</div>
+        <div>
+          <div class="chat-bubble">
+            ${isMainChat
+              ? `<strong>Hey!</strong> I'm your EAM QE companion.<br><br>
+                 Ask me anything, run skills with <code>/skill-name args</code>, or pick a suggestion below.<br><br>
+                 <span style="color:var(--text-3);font-size:12px">Try: <em>/generate-test</em> · <em>/coverage-gap</em> · <em>/whats-next</em></span>`
+              : `<strong>${escHtml(session?.label || 'Skill')}</strong><br><br>
+                 <span style="color:var(--text-3);font-size:12px">Running skill… once complete you can follow up here.</span>`
+            }
+          </div>
+          <div class="chat-meta">Claude · QE Test Suite</div>
+        </div>
+      </div>
+    `;
+    // Show suggestion chips only on main chat tab (and completed skill tabs)
+    if (isMainChat) {
+      renderSuggestionBar(DEFAULT_SUGGESTIONS);
+      document.getElementById('suggestions').style.display = 'flex';
+    } else {
+      document.getElementById('suggestions').style.display = 'none';
+    }
+  } else {
+    msgs.innerHTML = session.history;
+    reattachBubbleHandlers(msgs);
+    msgs.scrollTop = msgs.scrollHeight;
+    // Completed skill tab — show skill-specific follow-up suggestions
+    if (sessionId !== 'chat-main' && !session.runId) {
+      const skillKey = (session.label || '').replace(/^\//, '');
+      const followups = SKILL_FOLLOWUPS[skillKey] || DEFAULT_SUGGESTIONS;
+      renderSuggestionBar(followups);
+      document.getElementById('suggestions').style.display = 'flex';
+    } else if (sessionId === 'chat-main') {
+      document.getElementById('suggestions').style.display = 'flex';
+    } else {
+      // Running — hide suggestions
+      document.getElementById('suggestions').style.display = 'none';
+    }
+  }
+
+  setInputEnabled(true);
+
+  // Reconnect if there's an in-flight run for this session
+  if (session?.runId) {
+    setInputEnabled(false);
+    const typing = appendTyping();
+    typing._setStatus && typing._setStatus('Reconnecting…');
+    appendCancelBtn(typing, sessionId);
+    // isReconnect=true so onerror treats 404 as stale (no error message)
+    attachStream(session.runId, session.runIdx || 0, typing, sessionId, true);
+  }
+}
+
+function reattachBubbleHandlers(msgs) {
+  msgs.querySelectorAll('.chat-msg.assistant').forEach(wrap => {
+    const bubble = wrap.querySelector('.chat-bubble');
+    const meta   = wrap.querySelector('.chat-meta');
+    if (bubble && meta && !meta.querySelector('button')) {
+      const btn = document.createElement('button');
+      btn.style.cssText = 'background:none;border:none;cursor:pointer;font-size:11px;color:var(--text-3);padding:0 4px;';
+      btn.textContent = '⎘ copy';
+      btn.onclick = () => {
+        navigator.clipboard.writeText(bubble.dataset.raw || bubble.textContent || '').then(() => {
+          btn.textContent = '✓ copied'; setTimeout(() => btn.textContent = '⎘ copy', 2000);
+        });
+      };
+      meta.appendChild(btn);
+    }
+  });
+  msgs.querySelectorAll('.chat-action-chip').forEach(chip => {
+    const cmd = chip.textContent.trim();
+    chip.onclick = () => sendMessage_with(cmd);
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════
+// SKILL LIST + AUTOCOMPLETE
+// ════════════════════════════════════════════════════════════════════
+const SKILLS = {{ skill_names | tojson }};
+const SKILL_HINTS = {
+  '/whats-next':            'personalised next QE action',
+  '/generate-test':         'generate a new test case',
+  '/generate-variants':     'create variants of an existing test',
+  '/generate-e2e':          'generate a multi-role E2E test',
+  '/review-test':           'review a test case for quality',
+  '/coverage-gap':          'find missing test coverage',
+  '/suggest-tests':         'suggest tests for a scenario',
+  '/log-result':            'log a test run result',
+  '/raise-defect':          'draft a Jira defect',
+  '/smoke-test':            'select top P1 smoke tests',
+  '/pre-release-audit':     'flag tests affected by a release',
+  '/assign-tests':          'distribute tests across the team',
+  '/run-bruno':             'run a Bruno API collection',
+  '/tr-impact':             'analyse transport request impact',
+  '/increment-impact':      'analyse increment/TR test impact',
+  '/standup-prep':          'morning standup briefing',
+  '/end-of-day':            'end of day summary',
+  '/end-of-week':           'weekly wrap-up',
+  '/my-stats':              'personal QE activity stats',
+  '/quality-status': 'Quality status dashboard',
+  '/takt-quality-status':   'Takt KPI heat map (IIs, ATC, RAP CC, A-Unit)',
+  '/catalog':               'browse the test catalog',
+  '/session-context':       'current session snapshot',
+  '/quick-note':            'capture a note instantly',
+  '/focus-mode':            'pin working context',
+  '/notify-teams':          'post Teams update',
+  '/ask':                   'ask anything about QE',
+  '/save-knowledge':        'save a new QE fact',
+  '/contribute':            'contribute a finding upstream',
+  '/wiki-search':           'search SAP Wiki',
+};
+
+// Skills that should open in their own tab (long-running / report-generating)
+const SKILL_IN_OWN_TAB = new Set([
+  'generate-test', 'generate-variants', 'generate-e2e', 'review-test',
+  'coverage-gap', 'suggest-tests', 'pre-release-audit', 'smoke-test',
+  'assign-tests', 'tr-impact', 'increment-impact', 'run-bruno',
+  'standup-prep', 'end-of-day', 'end-of-week', 'my-stats',
+  'quality-status', 'whats-next', 'session-context',
+  'log-result', 'raise-defect',
+]);
+
+// ── State ───────────────────────────────────────────────────────
+let activeSource    = null;
+let activeRunId     = null;
+let activeRunIdx    = 0;
+let _pendingCancel  = false;   // set true if cancel clicked before EventSource opens
+let autocomplete_index = -1;
+let autocomplete_items = [];
+let currentAssistantBubble = null;
+let currentAssistantText   = '';
+let activeCancelBtn        = null;
+
+function setInputEnabled(enabled) {
+  const inp = document.getElementById('chat-input');
+  const btn = document.getElementById('send-btn');
+  if (inp) inp.disabled = !enabled;
+  if (btn) btn.disabled = !enabled;
+  if (inp && enabled) inp.placeholder = getActiveId() === 'chat-main'
+    ? 'Type a message or /skill-name…'
+    : 'Follow up on this skill result…';
+}
+
+// ── Auto-height textarea ────────────────────────────────────────
+function handleInput(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+  showAutocomplete(el.value);
+}
+
+// ── Autocomplete ────────────────────────────────────────────────
+function showAutocomplete(val) {
+  const box = document.getElementById('autocomplete');
+  if (!val.startsWith('/')) { box.style.display = 'none'; autocomplete_items = []; return; }
+  const query = val.toLowerCase();
+  autocomplete_items = SKILLS.filter(s => ('/' + s).startsWith(query)).slice(0, 8);
+  if (!autocomplete_items.length) { box.style.display = 'none'; return; }
+  box.innerHTML = autocomplete_items.map((s, i) => `
+    <div class="autocomplete-item" data-index="${i}" onclick="selectAutoComplete(${i})">
+      <code>/${s}</code>
+      <small>${SKILL_HINTS['/' + s] || ''}</small>
+    </div>
+  `).join('');
+  box.style.display = 'block';
+  autocomplete_index = -1;
+}
+
+function selectAutoComplete(i) {
+  const inp = document.getElementById('chat-input');
+  inp.value = '/' + autocomplete_items[i] + ' ';
+  document.getElementById('autocomplete').style.display = 'none';
+  inp.focus();
+}
+
+function handleKey(e) {
+  const box = document.getElementById('autocomplete');
+  if (box.style.display !== 'none') {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      autocomplete_index = Math.min(autocomplete_index + 1, autocomplete_items.length - 1);
+      highlightAuto(); return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      autocomplete_index = Math.max(autocomplete_index - 1, -1);
+      highlightAuto(); return;
+    }
+    if ((e.key === 'Tab' || e.key === 'Enter') && autocomplete_index >= 0) {
+      e.preventDefault(); selectAutoComplete(autocomplete_index); return;
+    }
+    if (e.key === 'Escape') { box.style.display = 'none'; return; }
+  }
+  if (e.key === 'Escape' && activeSource) { cancelRun(); return; }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function highlightAuto() {
+  document.querySelectorAll('.autocomplete-item').forEach((el, i) => {
+    el.classList.toggle('active', i === autocomplete_index);
+  });
+}
+
+// ── Suggestion bar ──────────────────────────────────────────────
+const DEFAULT_SUGGESTIONS = [
+  { label: '⚡ What should I work on next?',  cmd: '/whats-next' },
+  { label: '☀ Standup prep',                  cmd: '/standup-prep' },
+  { label: '◼ Coverage gap',                  cmd: '/coverage-gap' },
+  { label: '✦ Generate test',                 cmd: '/generate-test' },
+  { label: '📊 My QE stats',                  cmd: '/my-stats' },
+  { label: '🔍 What\'s in this session?',     cmd: '/session-context' },
+];
+
+// Per-skill follow-up suggestions shown after that skill completes
+const SKILL_FOLLOWUPS = {
+  'whats-next':           [
+    { label: '✦ Generate that test',          cmd: '/generate-test' },
+    { label: '◼ Coverage gap',                cmd: '/coverage-gap' },
+    { label: '📋 Start standup prep',         cmd: '/standup-prep' },
+    { label: '📝 Log a result',               cmd: '/log-result' },
+  ],
+  'standup-prep':         [
+    { label: '⚡ What\'s my top priority?',   cmd: '/whats-next' },
+    { label: '📌 Add a quick note',           cmd: '/quick-note' },
+    { label: '📢 Post update to Teams',       cmd: '/notify-teams' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+  ],
+  'coverage-gap':         [
+    { label: '✦ Generate missing test',       cmd: '/generate-test' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '🔥 Smoke test selection',       cmd: '/smoke-test' },
+    { label: '📊 My stats',                  cmd: '/my-stats' },
+  ],
+  'generate-test':        [
+    { label: '🔍 Review the test',            cmd: '/review-test' },
+    { label: '🔀 Generate variants',          cmd: '/generate-variants' },
+    { label: '📝 Log a result',               cmd: '/log-result' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+  ],
+  'generate-variants':    [
+    { label: '🔍 Review a variant',           cmd: '/review-test' },
+    { label: '📝 Log a result',               cmd: '/log-result' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+  ],
+  'review-test':          [
+    { label: '🔀 Generate variants',          cmd: '/generate-variants' },
+    { label: '📝 Log a result',               cmd: '/log-result' },
+    { label: '🐛 Raise defect',               cmd: '/raise-defect' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+  ],
+  'log-result':           [
+    { label: '🐛 Raise defect',               cmd: '/raise-defect' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '📊 My stats',                  cmd: '/my-stats' },
+    { label: '📌 Add a quick note',          cmd: '/quick-note' },
+  ],
+  'raise-defect':         [
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '📢 Post to Teams',             cmd: '/notify-teams' },
+    { label: '📝 Log another result',         cmd: '/log-result' },
+    { label: '📊 My stats',                  cmd: '/my-stats' },
+  ],
+  'smoke-test':           [
+    { label: '👥 Assign tests',               cmd: '/assign-tests' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '📢 Post to Teams',             cmd: '/notify-teams' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+  ],
+  'pre-release-audit':    [
+    { label: '🔥 Smoke test selection',       cmd: '/smoke-test' },
+    { label: '👥 Assign tests',               cmd: '/assign-tests' },
+    { label: '📢 Post to Teams',             cmd: '/notify-teams' },
+    { label: '⚡ What\'s next?',            cmd: '/whats-next' },
+  ],
+  'assign-tests':         [
+    { label: '📢 Post to Teams',             cmd: '/notify-teams' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '📊 My stats',                  cmd: '/my-stats' },
+    { label: '📝 Log a result',              cmd: '/log-result' },
+  ],
+  'run-bruno':            [
+    { label: '🐛 Raise defect',               cmd: '/raise-defect' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '📝 Log a result',               cmd: '/log-result' },
+    { label: '📢 Post to Teams',             cmd: '/notify-teams' },
+  ],
+  'tr-impact':            [
+    { label: '🔥 Smoke tests for this TR',    cmd: '/smoke-test' },
+    { label: '✦ Generate missing test',       cmd: '/generate-test' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+  ],
+  'increment-impact':     [
+    { label: '🔥 Smoke tests',                cmd: '/smoke-test' },
+    { label: '✦ Generate missing test',       cmd: '/generate-test' },
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+  ],
+  'quality-status': [
+    { label: '⚡ What\'s next?',             cmd: '/whats-next' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+    { label: '📢 Post to Teams',             cmd: '/notify-teams' },
+    { label: '🔥 Smoke test',                cmd: '/smoke-test' },
+  ],
+  'end-of-day':           [
+    { label: '📌 Add a quick note',           cmd: '/quick-note' },
+    { label: '📊 My stats',                  cmd: '/my-stats' },
+    { label: '📅 Weekly wrap-up',            cmd: '/end-of-week' },
+    { label: '⚡ Plan tomorrow',             cmd: '/whats-next' },
+  ],
+  'end-of-week':          [
+    { label: '⚡ Plan next week',             cmd: '/whats-next' },
+    { label: '📊 My stats',                  cmd: '/my-stats' },
+    { label: '📢 Post to Teams',             cmd: '/notify-teams' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+  ],
+  'my-stats':             [
+    { label: '⚡ What should I do next?',    cmd: '/whats-next' },
+    { label: '◼ Coverage gap',               cmd: '/coverage-gap' },
+    { label: '🔥 Smoke test',                cmd: '/smoke-test' },
+    { label: '📅 Weekly wrap',               cmd: '/end-of-week' },
+  ],
+  'session-context':      [
+    { label: '⚡ What should I do next?',   cmd: '/whats-next' },
+    { label: '📌 Add a quick note',         cmd: '/quick-note' },
+    { label: '📊 My stats',                 cmd: '/my-stats' },
+    { label: '🌙 End of day',               cmd: '/end-of-day' },
+  ],
+};
+
+const CHIP_LABELS = {
+  '/whats-next':                '⚡ What should I work on next?',
+  '/generate-test':             '✦ Generate a test case',
+  '/generate-variants':         '🔀 Generate test variants',
+  '/generate-e2e':              '⇄ Generate E2E scenario',
+  '/review-test':               '🔍 Review a test case',
+  '/coverage-gap':              '◼ Coverage gap analysis',
+  '/suggest-tests':             '💡 Suggest tests',
+  '/log-result':                '📝 Log a test result',
+  '/raise-defect':              '🐛 Raise a defect',
+  '/smoke-test':                '🔥 Smoke test selection',
+  '/pre-release-audit':         '🚀 Pre-release audit',
+  '/assign-tests':              '👥 Assign tests to team',
+  '/run-bruno':                 '⚙ Run Bruno API tests',
+  '/tr-impact':                 '🔎 TR impact analysis',
+  '/increment-impact':          '🔎 Increment impact analysis',
+  '/standup-prep':              '🗣 Standup preparation',
+  '/end-of-day':                '🌙 End-of-day summary',
+  '/end-of-week':               '📅 Weekly QE wrap-up',
+  '/my-stats':                  '📊 My QE stats',
+  '/quality-status':  '📊 Quality status',
+  '/takt-quality-status':       '🌡 Takt quality heat map',
+  '/catalog':                   '📋 Browse test catalog',
+  '/quick-note':                '📌 Capture a quick note',
+  '/notify-teams':              '📢 Post update to Teams',
+  '/focus-mode':                '🎯 Set working focus',
+  '/session-context':           '🔍 Summarise this session',
+  '/ask':                       '💬 Ask anything about QE',
+  '/contribute':                '🤝 Contribute a finding',
+  '/wiki-search':               '📖 Search SAP Wiki',
+};
+
+function updateSuggestions(responseText, skillName) {
+  const bar = document.getElementById('suggestions');
+  // Only show on main chat tab — skill tabs show suggestions after completion too
+  // but this fn is called from the done handler with the current session context
+
+  // 1. Extract slash commands mentioned in the response (context-aware)
+  const found = [];
+  const seen = new Set();
+  const re = /(?:^|\s|→\s*)(\/[\w:_-]+(?:\s+[\w.:_-]+)*)/gm;
+  let m;
+  while ((m = re.exec(responseText)) !== null) {
+    const cmd = m[1].trim().split(/\s+/)[0]; // just the command, no args
+    if (!seen.has(cmd) && CHIP_LABELS[cmd]) { seen.add(cmd); found.push(cmd); }
+    if (found.length >= 3) break;
+  }
+
+  // 2. Fill remaining slots from skill-specific defaults (exclude already found)
+  const skillKey = (skillName || '').replace(/^\//, '');
+  const skillDefaults = SKILL_FOLLOWUPS[skillKey] || DEFAULT_SUGGESTIONS;
+  const merged = found.map(cmd => ({ label: CHIP_LABELS[cmd] || cmd, cmd }));
+  for (const s of skillDefaults) {
+    if (merged.length >= 4) break;
+    if (!seen.has(s.cmd)) { seen.add(s.cmd); merged.push(s); }
+  }
+
+  renderSuggestionBar(merged.length ? merged : DEFAULT_SUGGESTIONS);
+  bar.style.display = 'flex';
+}
+
+function renderSuggestionBar(chips) {
+  const bar = document.getElementById('suggestions');
+  bar.innerHTML = chips.map(({ label, cmd }) =>
+    `<span class="chat-suggestion" onclick="sendMessage_with('${cmd.replace(/'/g, "\\'")}')">${label}</span>`
+  ).join('');
+}
+
+// ════════════════════════════════════════════════════════════════════
+// SEND MESSAGE
+// ════════════════════════════════════════════════════════════════════
+function prefillChat(cmd) {
+  const inp = document.getElementById('chat-input');
+  inp.value = cmd;
+  inp.style.height = 'auto';
+  inp.style.height = Math.min(inp.scrollHeight, 140) + 'px';
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+
+function sendMessage_with(cmd) {
+  const inp = document.getElementById('chat-input');
+  inp.value = cmd;
+  sendMessage();
+}
+
+function sendSuggestion(msg) { sendMessage_with(msg); }
+
+// ── Cancel run ──────────────────────────────────────────────────
+function cancelRun() {
+  // Always set pending flag so attachStream knows to cancel immediately
+  _pendingCancel = true;
+
+  if (activeSource) {
+    activeSource.close();
+    activeSource = null;
+  }
+
+  const sessionId = getActiveId() || 'chat-main';
+
+  // Revert temporary label rename
+  const ses = getSession(sessionId);
+  if (ses?._prevLabel) updateSession(sessionId, { label: ses._prevLabel, _prevLabel: null });
+
+  updateSession(sessionId, { runId: null, runIdx: 0 });
+  activeRunId  = null;
+  activeRunIdx = 0;
+
+  // Remove cancel button
+  if (activeCancelBtn && activeCancelBtn.parentNode) activeCancelBtn.remove();
+  activeCancelBtn = null;
+
+  // Remove typing indicator if still showing
+  document.querySelectorAll('#chat-messages .chat-thinking').forEach(el => el.closest('.chat-msg')?.remove());
+  // Also remove any orphaned cancel wrappers
+  document.querySelectorAll('#chat-messages .chat-cancel-wrap').forEach(el => el.remove());
+
+  // Re-enable send, show cancelled note
+  setInputEnabled(true);
+  appendBubble('assistant', '_Cancelled._');
+  saveCurrentHistory(sessionId);
+  renderTabs();
+}
+
+function appendCancelBtn(afterEl, sessionId) {
+  const btn = document.createElement('div');
+  btn.className = 'chat-cancel-wrap';
+  btn.innerHTML = '<button class="chat-cancel-btn">✕ Cancel (Esc)</button>';
+  const cancelBtn = btn.querySelector('button');
+  cancelBtn.onclick = () => cancelRun();
+  // Insert into chat-messages container, after the typing indicator
+  const messages = document.getElementById('chat-messages');
+  if (afterEl && afterEl.parentNode === messages) {
+    messages.insertBefore(btn, afterEl.nextSibling);
+  } else {
+    messages.appendChild(btn);
+  }
+  messages.scrollTop = messages.scrollHeight;
+  activeCancelBtn = btn;
+  return btn;
+}
+
+function sendMessage() {
+  const inp = document.getElementById('chat-input');
+  const msg = inp.value.trim();
+  if (!msg) return;
+  document.getElementById('autocomplete').style.display = 'none';
+  document.getElementById('suggestions').style.display = 'none';
+
+  // Determine target session — skill in SKILL_IN_OWN_TAB → open own tab
+  const skillMatch = msg.match(/^\/([a-z][a-z0-9-]*)/);
+  const skillName  = skillMatch ? skillMatch[1] : null;
+  const openInOwnTab = skillName && SKILL_IN_OWN_TAB.has(skillName);
+
+  let targetSessionId = getActiveId() || 'chat-main';
+
+  if (openInOwnTab) {
+    // Check if a session for this skill already exists
+    const sessions = ensureSessions();
+    const existing = sessions.find(s => s.label === ('/' + skillName) && !s.runId);
+    if (existing) {
+      targetSessionId = existing.id;
+    } else {
+      const newId = addSession('/' + skillName);
+      if (!newId) return; // at max limit — toast already shown
+      targetSessionId = newId;
+    }
+    // Save current session, switch to skill tab
+    saveCurrentHistory(getActiveId() || 'chat-main');
+    setActiveId(targetSessionId);
+    renderTabs();
+    loadSessionView(targetSessionId);
+  } else if (skillName && targetSessionId !== 'chat-main') {
+    // Rename current non-main tab to the skill name
+    updateSession(targetSessionId, { label: '/' + skillName });
+  } else if (skillName && targetSessionId === 'chat-main') {
+    // Temporarily rename main tab while skill runs (revert on done)
+    updateSession('chat-main', { label: '/' + skillName, _prevLabel: 'Chat' });
+  }
+
+  appendBubble('user', msg);
+  inp.value = '';
+  inp.style.height = 'auto';
+  setInputEnabled(false);
+  // Don't saveCurrentHistory here — wait until run completes to avoid
+  // saving the typing indicator into history
+
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  if (activeCancelBtn && activeCancelBtn.parentNode) activeCancelBtn.remove();
+  activeCancelBtn = null;
+  _pendingCancel  = false;
+  const typing = appendTyping();
+
+  fetch('/api/chat/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({message: msg}),
+  })
+  .then(r => r.json())
+  .then(({run_id, blocked, message: blockedMsg}) => {
+    if (blocked) {
+      typing.remove();
+      appendBubble('assistant', `⚠️ **Setup required** — ${blockedMsg}\n\nRun [\`/setup-team\`](/settings) or [open Settings](/settings) to get started.`);
+      setInputEnabled(true);
+      return;
+    }
+    activeRunId  = run_id;
+    activeRunIdx = 0;
+    updateSession(targetSessionId, { runId: run_id, runIdx: 0 });
+    renderTabs();
+    // Show cancel button below typing indicator (only for active session)
+    if (getActiveId() === targetSessionId) {
+      appendCancelBtn(typing, targetSessionId);
+    }
+    attachStream(run_id, 0, typing, targetSessionId);
+  })
+  .catch(err => {
+    typing.remove();
+    appendBubble('assistant', '⚠ Failed to start: ' + err);
+    setInputEnabled(true);
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════
+// SSE STREAM — now session-aware
+// ════════════════════════════════════════════════════════════════════
+function attachStream(run_id, after, typing, sessionId, isReconnect) {
+  const mySessionId = sessionId || getActiveId() || 'chat-main';
+  let first = true;
+  let localTyping = typing;
+
+  const url = `/api/chat/stream?run_id=${encodeURIComponent(run_id)}&after=${after}`;
+  const es = new EventSource(url);
+  activeSource = es;
+
+  // If cancel was clicked before EventSource opened, abort immediately
+  if (_pendingCancel) {
+    es.close();
+    activeSource = null;
+    _pendingCancel = false;
+    return;
+  }
+
+  es.onmessage = (e) => {
+    // Check for pending cancel on each message
+    if (_pendingCancel) {
+      es.close(); activeSource = null; _pendingCancel = false;
+      return;
+    }
+    const d = JSON.parse(e.data);
+    if (d.type === 'start' || d.type === 'ping') return;
+
+    const isActive = getActiveId() === mySessionId;
+
+    if (d.type === 'status') {
+      if (isActive && localTyping && localTyping._setStatus) localTyping._setStatus(d.text);
+      return;
+    }
+    if (d.type === 'text') {
+      if (isActive) {
+        if (first && localTyping) {
+          if (localTyping._stopTyping) localTyping._stopTyping();
+          localTyping.remove();
+          localTyping = null;
+          currentAssistantBubble = appendBubble('assistant', '');
+          first = false;
+        }
+        currentAssistantText += d.text;
+        renderAssistantBubble(currentAssistantText);
+      }
+      if (e.lastEventId) updateSession(mySessionId, { runIdx: parseInt(e.lastEventId) + 1 });
+    } else if (d.type === 'done') {
+      // Revert temporary label rename (e.g. main tab ran a skill)
+      const sesNow = getSession(mySessionId);
+      if (sesNow?._prevLabel) updateSession(mySessionId, { label: sesNow._prevLabel, _prevLabel: null });
+
+      updateSession(mySessionId, { runId: null, runIdx: 0 });
+      es.close(); activeSource = null;
+      if (activeCancelBtn && activeCancelBtn.parentNode) activeCancelBtn.remove();
+      activeCancelBtn = null;
+      document.querySelectorAll('#chat-messages .chat-cancel-wrap').forEach(el => el.remove());
+
+      // Always fire notification + tab update on completion
+      const sesNow2 = getSession(mySessionId);
+      const skillLabel = sesNow2?.label || 'Skill';
+      const preview = d.preview || currentAssistantText.slice(0, 100) || 'Complete';
+      const isSkillTab = mySessionId !== 'chat-main';
+
+      if (isActive) {
+        if (localTyping && localTyping.parentNode) { if (localTyping._stopTyping) localTyping._stopTyping(); localTyping.remove(); }
+        setInputEnabled(true);
+        if (currentAssistantBubble) addCopyButton(currentAssistantBubble);
+        updateSuggestions(currentAssistantText, skillLabel);
+        saveCurrentHistory(mySessionId);
+        currentAssistantBubble = null;
+        currentAssistantText = '';
+        // Toast + notification for skill tabs even when active
+        if (isSkillTab && typeof pushNotification === 'function') {
+          pushNotification(skillLabel + ' complete', preview.replace(/\n/g,' ').trim(), mySessionId);
+        }
+        // Signal dashboard to refresh (picked up by home.html via storage event)
+        if (isSkillTab) localStorage.setItem('eam_pm_dash_refresh', Date.now().toString());
+      } else {
+        // Background session completed — notify + badge
+        updateSession(mySessionId, { unread: (sesNow2?.unread || 0) + 1 });
+        if (typeof pushNotification === 'function') {
+          pushNotification(skillLabel + ' complete', preview.replace(/\n/g,' ').trim(), mySessionId);
+        }
+        // Signal dashboard to refresh
+        if (isSkillTab) localStorage.setItem('eam_pm_dash_refresh', Date.now().toString());
+      }
+      renderTabs();
+    } else if (d.type === 'error') {
+      const sesErr = getSession(mySessionId);
+      if (sesErr?._prevLabel) updateSession(mySessionId, { label: sesErr._prevLabel, _prevLabel: null });
+      updateSession(mySessionId, { runId: null, runIdx: 0 });
+      es.close(); activeSource = null;
+      if (activeCancelBtn && activeCancelBtn.parentNode) activeCancelBtn.remove();
+      activeCancelBtn = null;
+      document.querySelectorAll('#chat-messages .chat-cancel-wrap').forEach(el => el.remove());
+      if (isActive) {
+        if (localTyping) { if (localTyping._stopTyping) localTyping._stopTyping(); localTyping.remove(); }
+        appendBubble('assistant', '⚠ Error: ' + d.message);
+        setInputEnabled(true);
+        saveCurrentHistory(mySessionId);
+      }
+    }
+    renderTabs();
+  };
+
+  es.onerror = () => {
+    updateSession(mySessionId, { runId: null, runIdx: 0 });
+    es.close(); activeSource = null;
+    if (activeCancelBtn && activeCancelBtn.parentNode) activeCancelBtn.remove();
+    activeCancelBtn = null;
+    if (getActiveId() === mySessionId) {
+      setInputEnabled(true);
+      if (localTyping) { if (localTyping._stopTyping) localTyping._stopTyping(); localTyping.remove(); localTyping = null; }
+      if (first) {
+        // Error before any content — if this was a reconnect attempt, the run is stale (server restarted)
+        // Just show the existing history silently, no error message
+        if (isReconnect) {
+          renderTabs();
+          return;
+        }
+        // Fresh run that failed immediately — show error only if there's prior history to anchor it
+        const session = getSession(mySessionId);
+        if (session?.history) {
+          appendBubble('assistant', '⚠ Connection lost. Is the server running?');
+        }
+      }
+    }
+    renderTabs();
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════
+// BUBBLE HELPERS
+// ════════════════════════════════════════════════════════════════════
+function appendBubble(role, text) {
+  const messages = document.getElementById('chat-messages');
+  const initials = document.getElementById('topbar-initials').textContent || '?';
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-msg ' + role;
+  const avatar = document.createElement('div');
+  avatar.className = 'chat-avatar';
+  avatar.textContent = role === 'user' ? initials : '✦';
+  const inner = document.createElement('div');
+  const bubble = document.createElement('div');
+  bubble.className = 'chat-bubble';
+  bubble.dataset.raw = text;
+  if (role === 'assistant') bubble.innerHTML = renderMarkdown(text);
+  else bubble.textContent = text;
+  const meta = document.createElement('div');
+  meta.className = 'chat-meta';
+  const now = new Date();
+  meta.textContent = (role === 'user' ? 'You' : 'Claude') + ' · ' +
+    now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
+  inner.appendChild(bubble);
+  inner.appendChild(meta);
+  wrap.appendChild(avatar);
+  wrap.appendChild(inner);
+  messages.appendChild(wrap);
+  messages.scrollTop = messages.scrollHeight;
+  if (role === 'assistant') return { bubble, wrap };
+  return wrap;
+}
+
+function appendTyping() {
+  const messages = document.getElementById('chat-messages');
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-msg assistant';
+  wrap.innerHTML = `
+    <div class="chat-avatar">✦</div>
+    <div class="chat-thinking">
+      <div class="chat-thinking-dots"><span></span><span></span><span></span></div>
+      <div class="chat-thinking-label">Thinking…</div>
+    </div>
+  `;
+  messages.appendChild(wrap);
+  messages.scrollTop = messages.scrollHeight;
+
+  const label = wrap.querySelector('.chat-thinking-label');
+  const idlePhrases = ['Checking roadmap data…','Thinking…','Querying Jira backlog…','Fetching sprint metrics…','Analysing milestone risks…','Checking epic progress…','Drafting response…'];
+  let idleIdx = 0;
+  let lastStatusTime = Date.now();
+  const idleTimer = setInterval(() => {
+    if (Date.now() - lastStatusTime > 3000) {
+      idleIdx = (idleIdx + 1) % idlePhrases.length;
+      _setLabel(label, idlePhrases[idleIdx]);
+    }
+  }, 2500);
+  wrap._stopTyping = () => clearInterval(idleTimer);
+  wrap._setStatus  = (text) => { lastStatusTime = Date.now(); _setLabel(label, text); };
+  return wrap;
+}
+
+function _setLabel(el, text) {
+  if (!el) return;
+  el.style.opacity = '0';
+  setTimeout(() => { el.textContent = text; el.style.opacity = '1'; }, 150);
+}
+
+function renderAssistantBubble(text) {
+  if (!currentAssistantBubble) return;
+  currentAssistantBubble.bubble.innerHTML = renderMarkdown(text);
+  currentAssistantBubble.bubble.dataset.raw = text;
+  document.getElementById('chat-messages').scrollTop = 9999;
+}
+
+function addCopyButton(obj) {
+  if (!obj || !obj.wrap) return;
+  const btn = document.createElement('button');
+  btn.style.cssText = 'background:none;border:none;cursor:pointer;font-size:11px;color:var(--text-3);padding:0 4px;';
+  btn.textContent = '⎘ copy';
+  btn.onclick = () => {
+    navigator.clipboard.writeText(obj.bubble.dataset.raw || '').then(() => {
+      btn.textContent = '✓ copied'; setTimeout(() => btn.textContent = '⎘ copy', 2000);
+    });
+  };
+  const meta = obj.wrap.querySelector('.chat-meta');
+  if (meta) meta.appendChild(btn);
+}
+
+// ════════════════════════════════════════════════════════════════════
+// MARKDOWN RENDERER
+// ════════════════════════════════════════════════════════════════════
+function renderMarkdown(text) {
+  if (!text) return '';
+  const codeBlocks = [];
+  text = text.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+    codeBlocks.push(`<pre><code>${code.trim().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</code></pre>`);
+    return `\x00CB${codeBlocks.length - 1}\x00`;
+  });
+  let h = text
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/^### (.+)$/gm, '<h4 style="margin:8px 0 4px;font-size:14px">$1</h4>')
+    .replace(/^## (.+)$/gm,  '<h3 style="margin:10px 0 5px;font-size:15px">$1</h3>')
+    .replace(/^# (.+)$/gm,   '<h2 style="margin:10px 0 5px;font-size:16px">$1</h2>')
+    .replace(/^---+$/gm, '<hr style="border:none;border-top:1px solid var(--border);margin:8px 0">')
+    .replace(/^(\/[\w:_-]+(?:\s+[^\n]*)?)\s*$/gm, (_, cmd) => {
+      const safe = cmd.replace(/'/g, '&#39;');
+      return `<span class="chat-action-chip" onclick="sendMessage_with('${safe}')">${cmd}</span>`;
+    })
+    .replace(/^[\-\*] (.+)$/gm, '<li>$1</li>')
+    .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+    .replace(/\n\n/g, '</p><p>')
+    .replace(/\n/g, '<br>');
+  h = h.replace(/(<li>[\s\S]*?<\/li>)+/g, m => '<ul style="margin:6px 0;padding-left:20px">' + m + '</ul>');
+  h = h.replace(/\x00CB(\d+)\x00/g, (_, i) => codeBlocks[parseInt(i)]);
+  if (!h.startsWith('<')) h = '<p>' + h + '</p>';
+  return h;
+}
+
+// ════════════════════════════════════════════════════════════════════
+// PAGE INIT
+// ════════════════════════════════════════════════════════════════════
+(function(){
+  // ── Hard reset on page refresh ──────────────────────────────────
+  // sessionStorage flag 'eam_pm_loaded' exists only for SPA navigations
+  // (pushState/hash changes). A hard refresh (F5/Cmd+R) starts a new
+  // sessionStorage, so the flag is absent → wipe all chat state.
+  const SPA_KEY = 'eam_pm_loaded';
+  if (!sessionStorage.getItem(SPA_KEY)) {
+    // Hard refresh — clear all sessions and run state
+    localStorage.removeItem(SESSIONS_KEY);
+    sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+  }
+  sessionStorage.setItem(SPA_KEY, '1');
+
+  const sessions = ensureSessions();
+
+  // Determine active session
+  let activeId = getActiveId();
+  // Check URL hash for direct session link (from notification click)
+  const hash = location.hash;
+  if (hash.startsWith('#session=')) {
+    const requestedId = hash.slice(9);
+    if (sessions.find(s => s.id === requestedId)) {
+      activeId = requestedId;
+      setActiveId(activeId);
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  }
+  if (!activeId || !sessions.find(s => s.id === activeId)) {
+    activeId = sessions[0].id;
+    setActiveId(activeId);
+  }
+
+  renderTabs();
+  loadSessionView(activeId);
+
+  // URL param ?msg= auto-send
+  const params = new URLSearchParams(location.search);
+  const msg = params.get('msg');
+  if (msg) {
+    document.getElementById('chat-input').value = msg;
+    setTimeout(sendMessage, 400);
+  }
+})();
+</script>
+{% endblock %}
+

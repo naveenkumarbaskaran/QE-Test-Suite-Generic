@@ -1,0 +1,1946 @@
+{% extends "base.html" %}
+
+{% block title %}Ask Quinn — QE Test Suite{% endblock %}
+{% block page_title %}Quinn{% endblock %}
+
+{% block content %}
+<div class="agent-shell">
+
+  <!-- ── Left: Chat area ───────────────────────────────────────── -->
+  <div class="agent-chat">
+
+    <!-- Session tab strip -->
+    <div class="session-tabs" id="session-tabs">
+      <!-- tabs injected by JS -->
+      <button class="session-new-btn" id="session-new-btn" onclick="newSession()" title="New chat (max 4)">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <!-- Status bar -->
+    <div class="agent-status-bar" id="agent-status-bar">
+      <!-- Memory chip -->
+      <div class="agent-chip" id="mem-chip" style="display:none">
+        <span>🧩</span>
+        <span id="mem-chip-text">Memory loaded</span>
+      </div>
+      <!-- Security badge -->
+      <div class="agent-chip agent-chip-sec" id="sec-badge" title="Prompt injection guard active">
+        <span id="sec-icon">🔒</span>
+        <span id="sec-text">Secure</span>
+      </div>
+      {% if not agent_available %}
+      <div class="agent-chip agent-chip-warn">
+        <span>⚠</span> Agent offline — using skill runner
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Session message panes (one per session, only active is visible) -->
+    <div class="agent-messages-container" id="agent-messages-container">
+      <!-- panes injected by JS -->
+    </div>
+
+    <!-- Defect candidate cards (inline, per active session) -->
+    <div id="defect-cards" class="defect-cards-area" style="display:none"></div>
+
+    <!-- Composer -->
+    <div class="agent-composer">
+      <div class="agent-composer-inner">
+        <textarea
+          id="agent-input"
+          class="agent-textarea"
+          placeholder="Ask your companion anything… (Shift+Enter for new line)"
+          rows="1"
+          maxlength="4000"
+        ></textarea>
+        <div class="agent-composer-actions">
+          <span class="agent-char-count" id="char-count">0 / 4000</span>
+          <button class="agent-send-btn" id="agent-send" onclick="submitMessage()" title="Send (Enter)">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+              <path d="M2 10L18 3L12 10L18 17L2 10Z" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /agent-chat -->
+
+  <!-- ── Right: Trace panel ────────────────────────────────────── -->
+  <div class="agent-trace-panel" id="trace-panel">
+
+    <div class="trace-header" onclick="toggleTracePanelBody()" style="cursor:pointer;user-select:none" title="Click to collapse/expand">
+      <span>ReACT Trace</span>
+      <div style="display:flex;align-items:center;gap:6px">
+        <span id="trace-collapse-icon" style="font-size:11px;color:var(--text-3);transition:transform .2s">▼</span>
+        <button class="trace-clear-btn" onclick="event.stopPropagation();clearTrace()" title="Clear trace">✕</button>
+      </div>
+    </div>
+
+    <div id="trace-panel-body">
+    <!-- Plan steps -->
+    <div id="plan-section" style="display:none">
+      <div class="trace-section-label">Plan</div>
+      <ol class="plan-steps" id="plan-steps"></ol>
+    </div>
+
+    <!-- Thought / Action / Observation stream -->
+    <div id="trace-entries" class="trace-entries">
+      <div class="trace-empty" id="trace-empty">
+        Reasoning trace will appear here when the agent runs.
+      </div>
+    </div>
+
+    <!-- Memory used this run -->
+    <div id="memory-used-section" style="display:none">
+      <div class="trace-section-label">Memory Used</div>
+      <div class="memory-used-list" id="memory-used-list"></div>
+    </div>
+
+    <!-- Learning panel — struggle monitor stats -->
+    <div id="learning-section" style="margin-top:auto;border-top:1px solid var(--border);padding:8px 10px 10px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+        <span style="font-size:10px;font-weight:600;color:var(--text-3);letter-spacing:.05em;text-transform:uppercase">Learning</span>
+        <button onclick="_loadLearningPanel()" title="Refresh" style="background:none;border:none;cursor:pointer;color:var(--text-3);font-size:12px;padding:0 2px">↺</button>
+      </div>
+      <div id="learning-panel-body" style="font-size:11px;color:var(--text-2)">
+        <span style="color:var(--text-3)">Loading…</span>
+      </div>
+    </div>
+    </div><!-- /trace-panel-body -->
+
+  </div><!-- /trace-panel -->
+
+</div><!-- /agent-shell -->
+{% endblock %}
+
+
+{% block scripts %}
+<style>
+/* ── Agent Shell Layout ──────────────────────────────────────── */
+.agent-shell {
+  display: flex;
+  gap: 0;
+  height: calc(100vh - 56px);
+  overflow: hidden;
+}
+
+/* ── Chat column ─────────────────────────────────────────────── */
+.agent-chat {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+}
+
+/* ── Session tab strip ───────────────────────────────────────── */
+.session-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 12px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  overflow-x: auto;
+  min-height: 38px;
+  scrollbar-width: none;
+}
+.session-tabs::-webkit-scrollbar { display: none; }
+
+.session-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px 5px 10px;
+  border-radius: 6px 6px 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  font-size: 12px;
+  color: var(--text-3);
+  cursor: pointer;
+  user-select: none;
+  background: transparent;
+  white-space: nowrap;
+  max-width: 160px;
+  position: relative;
+  transition: color .15s, background .15s;
+  flex-shrink: 0;
+}
+.session-tab:hover { color: var(--text-1); background: var(--bg); }
+.session-tab.active {
+  color: var(--text-1);
+  background: var(--bg);
+  border-color: var(--border);
+  font-weight: 500;
+}
+.session-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 110px;
+}
+.session-tab-close {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background .15s;
+}
+.session-tab-close:hover { background: var(--border); color: var(--text-1); }
+.session-tab-spinner {
+  width: 8px; height: 8px;
+  border: 1.5px solid var(--border);
+  border-top-color: #F5A623;
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+  flex-shrink: 0;
+}
+.session-tab-done {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--pass-green, #2e7d32);
+  flex-shrink: 0;
+}
+.session-tab-notif {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: #F5A623;
+  flex-shrink: 0;
+}
+
+.session-new-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: 4px;
+  transition: background .15s, color .15s;
+}
+.session-new-btn:hover { background: var(--primary-blue-dim, #e8f0fe); color: var(--primary-blue, #1F497D); }
+.session-new-btn:disabled { opacity: .35; cursor: default; }
+
+/* ── Message panes ───────────────────────────────────────────── */
+.agent-messages-container {
+  flex: 1 1 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.agent-messages {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s;
+}
+.agent-messages.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.agent-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  min-height: 38px;
+  flex-shrink: 0;
+}
+.agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 100px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--primary-muted, #e8f0fe);
+  color: var(--primary, #1F497D);
+  border: 1px solid var(--primary-soft, #c5d7f5);
+}
+.agent-chip-sec  { background: #e6f4ea; color: #2e7d32; border-color: #a5d6a7; }
+.agent-chip-sec.blocked { background: #fce8e6; color: #c62828; border-color: #ef9a9a; }
+.agent-chip-warn { background: #fff8e1; color: #e65100; border-color: #ffe082; }
+
+/* Welcome screen */
+.agent-welcome {
+  margin: auto;
+  text-align: center;
+  max-width: 520px;
+  padding: 40px 24px;
+}
+.agent-welcome-icon { font-size: 48px; margin-bottom: 12px; }
+.agent-welcome-title { font-size: 20px; font-weight: 600; color: var(--text-1); margin-bottom: 8px; }
+.agent-welcome-sub { font-size: 14px; color: var(--text-2); line-height: 1.6; margin-bottom: 20px; }
+.agent-welcome-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.agent-quick-chip {
+  padding: 6px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 100px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text-2);
+  transition: background .15s, color .15s;
+}
+.agent-quick-chip:hover { background: var(--primary, #1F497D); color: #fff; border-color: var(--primary, #1F497D); }
+
+/* Message bubbles */
+.msg-row { display: flex; gap: 10px; align-items: flex-start; }
+.msg-row.user-row { flex-direction: row-reverse; }
+.msg-avatar {
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--primary, #1F497D); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 600; flex-shrink: 0;
+}
+.msg-row.user-row .msg-avatar { background: var(--accent, #58a6ff); }
+.msg-bubble {
+  max-width: 75%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-1);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.msg-row.user-row .msg-bubble {
+  background: var(--primary, #1F497D);
+  color: #fff;
+  border-color: transparent;
+}
+.msg-bubble.thinking {
+  color: var(--text-3);
+  background: var(--bg);
+  border-style: dashed;
+  min-width: 200px;
+}
+@keyframes pulse { 0%,100%{opacity:.5} 50%{opacity:1} }
+
+/* ── Quinn status bubble (live progress during run) ── */
+.dhruv-status-bubble {
+  display: flex; align-items: flex-start; gap: 10px;
+}
+.dhruv-spinner {
+  width: 14px; height: 14px; flex-shrink: 0; margin-top: 2px;
+  border: 2px solid var(--border);
+  border-top-color: #F5A623;
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.dhruv-status-lines { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dhruv-status-main {
+  font-size: 13px; font-weight: 500; color: var(--text-2);
+}
+.dhruv-status-sub {
+  font-size: 11px; color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px;
+}
+
+.msg-meta { font-size: 11px; color: var(--text-3); margin-top: 4px; padding: 0 2px; }
+
+/* Defect cards */
+.defect-cards-area { padding: 0 24px 12px; display: flex; flex-direction: column; gap: 10px; }
+.defect-card {
+  background: #fff8e1;
+  border: 1px solid #ffe082;
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+[data-theme="dark"] .defect-card { background: #2a2200; border-color: #665500; }
+.defect-card-title { font-size: 12px; font-weight: 600; color: #e65100; margin-bottom: 6px; }
+.defect-card-body { font-size: 12px; color: var(--text-1); margin-bottom: 10px; white-space: pre-wrap; }
+.defect-card-actions { display: flex; gap: 8px; }
+.defect-raise-btn {
+  padding: 5px 14px; border-radius: 6px;
+  background: var(--primary, #1F497D); color: #fff;
+  border: none; cursor: pointer; font-size: 12px; font-weight: 500;
+}
+.defect-dismiss-btn {
+  padding: 5px 14px; border-radius: 6px;
+  background: var(--surface); color: var(--text-2);
+  border: 1px solid var(--border); cursor: pointer; font-size: 12px;
+}
+
+/* Composer */
+.agent-composer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.agent-composer-inner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  transition: border-color .15s;
+}
+.agent-composer-inner:focus-within { border-color: var(--primary, #1F497D); }
+.agent-textarea {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: none;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--text-1);
+  line-height: 1.5;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.agent-textarea::placeholder { color: var(--text-3); }
+.agent-composer-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.agent-char-count { font-size: 10px; color: var(--text-3); }
+.agent-send-btn {
+  width: 34px; height: 34px;
+  border-radius: 8px;
+  background: var(--primary, #1F497D);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity .15s;
+}
+.agent-send-btn:disabled { opacity: .4; cursor: default; }
+.agent-send-btn:hover:not(:disabled) { opacity: .85; }
+
+/* ── Trace panel column ───────────────────────────────────────── */
+.agent-trace-panel {
+  width: 340px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+}
+@media (max-width: 900px) { .agent-trace-panel { display: none; } }
+
+#trace-panel-body {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.trace-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  flex-shrink: 0;
+}
+.trace-clear-btn {
+  background: none; border: none; color: var(--text-3);
+  cursor: pointer; font-size: 13px; padding: 2px 6px; border-radius: 4px;
+}
+.trace-clear-btn:hover { background: var(--border); }
+
+.trace-section-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--text-3);
+  padding: 10px 16px 4px;
+}
+
+/* Plan steps */
+.plan-steps {
+  margin: 0;
+  padding: 0 16px 8px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plan-step {
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 3px 0;
+  position: relative;
+}
+.plan-step.active { color: var(--accent); font-weight: 500; }
+.plan-step.done   { color: var(--text-3); text-decoration: line-through; }
+.plan-step .step-indicator {
+  position: absolute;
+  left: -18px;
+  top: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+}
+.plan-step.active .step-indicator { border-color: var(--accent); background: var(--accent); }
+.plan-step.done   .step-indicator { border-color: #2e7d32; background: #2e7d32; }
+
+/* Trace entries */
+.trace-entries {
+  flex: 1 1 0;
+  overflow-y: auto;
+  padding: 4px 0 12px;
+}
+.trace-empty {
+  padding: 20px 16px;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+  line-height: 1.6;
+}
+.trace-entry {
+  margin: 6px 12px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.trace-entry-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  user-select: none;
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: 11px;
+  font-weight: 600;
+}
+.trace-entry-header:hover { background: var(--border); }
+.trace-tag {
+  padding: 1px 7px;
+  border-radius: 100px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+.tag-thought  { background: #e3f2fd; color: #1565c0; }
+.tag-action   { background: #f3e5f5; color: #7b1fa2; }
+.tag-obs      { background: #e8f5e9; color: #2e7d32; }
+.tag-plan     { background: #fff8e1; color: #e65100; }
+.tag-memory   { background: #fce4ec; color: #c2185b; }
+.tag-security { background: #fce8e6; color: #c62828; }
+.tag-defect   { background: #fff3e0; color: #e65100; }
+[data-theme="dark"] .tag-thought  { background: #0d1b2a; color: #90caf9; }
+[data-theme="dark"] .tag-action   { background: #1a0d2a; color: #ce93d8; }
+[data-theme="dark"] .tag-obs      { background: #0d1f0d; color: #a5d6a7; }
+[data-theme="dark"] .tag-plan     { background: #2a1d00; color: #ffe082; }
+[data-theme="dark"] .tag-memory   { background: #2a0d14; color: #f48fb1; }
+[data-theme="dark"] .tag-security { background: #2a0d0d; color: #ef9a9a; }
+.trace-entry-arrow { margin-left: auto; color: var(--text-3); font-size: 10px; transition: transform .15s; }
+.trace-entry.open .trace-entry-arrow { transform: rotate(90deg); }
+.trace-entry-body {
+  display: none;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-1);
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.trace-entry.open .trace-entry-body { display: block; }
+
+/* Memory used */
+.memory-used-list {
+  padding: 4px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.memory-used-item {
+  font-size: 11px;
+  color: var(--text-2);
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+</style>
+
+<script>
+// ════════════════════════════════════════════════════════════════
+//  MULTI-SESSION ENGINE
+// ════════════════════════════════════════════════════════════════
+
+const _MAX_SESSIONS = 4;
+const _userInitials = (document.getElementById('topbar-initials')?.textContent || 'U').trim();
+let _activeSessionId = null;
+const _sessions = new Map();   // sessionId → SessionState
+
+// SessionState shape:
+// {
+//   id, label, msgsEl,          // DOM
+//   runId, es,                   // SSE
+//   thinking, accumulated,       // run state
+//   blocked, blockedByFailure,
+//   traceCount, planSteps, memUpdates,  // trace
+//   runStartTs, runTimer, currentSkill, stepEtaStart, planTotal, planDone,  // timer/ETA
+//   lastSseEvents,               // bug report
+//   finished,                    // true when idle
+// }
+
+let _sessionCounter = 0;
+
+function _makeSession() {
+  const id    = `s${++_sessionCounter}`;
+  const label = `Chat ${_sessionCounter}`;
+
+  // Create the messages pane
+  const msgsEl = document.createElement('div');
+  msgsEl.className = 'agent-messages';
+  msgsEl.id = `msgs-${id}`;
+  msgsEl.innerHTML = `
+    <div class="agent-welcome">
+      <div class="agent-welcome-icon">
+        <svg width="56" height="56" viewBox="0 0 32 32" fill="none">
+          <path d="M16 1 Q19.5 11 16 16 Q12.5 11 16 1Z" fill="#F5A623"/>
+          <path d="M31 16 Q21 19.5 16 16 Q21 12.5 31 16Z" fill="#F5A623"/>
+          <path d="M16 31 Q12.5 21 16 16 Q19.5 21 16 31Z" fill="#F5A623"/>
+          <path d="M1 16 Q11 12.5 16 16 Q11 19.5 1 16Z" fill="#F5A623"/>
+        </svg>
+      </div>
+      <div class="agent-welcome-title">Quinn is ready</div>
+      <div class="agent-welcome-sub">
+        Ask me anything in plain English — I'll decompose, plan, execute, and remember.
+        <br>Try: <em>"Check coverage gaps for standard and suggest missing scenarios"</em>
+      </div>
+      <div class="agent-welcome-chips">
+        <button class="agent-quick-chip" onclick="sendQuick('Check coverage gaps for standard and suggest 3 missing test scenarios')">Coverage gaps + suggest</button>
+        <button class="agent-quick-chip" onclick="sendQuick('Prepare my standup for today')">Standup prep</button>
+        <button class="agent-quick-chip" onclick="sendQuick('What should I work on next?')">What\'s next</button>
+        <button class="agent-quick-chip" onclick="sendQuick('Show smoke test recommendations for the upcoming release')">Smoke tests</button>
+      </div>
+    </div>`;
+  document.getElementById('agent-messages-container').appendChild(msgsEl);
+
+  const state = {
+    id, label, msgsEl,
+    runId: null, es: null,
+    thinking: null, accumulated: '',
+    blocked: false, blockedByFailure: null,
+    traceCount: 0, planSteps: [], memUpdates: [],
+    runStartTs: null, runTimer: null,
+    currentSkill: null, stepEtaStart: null,
+    planTotal: 0, planDone: 0,
+    lastSseEvents: [],
+    finished: true,
+    _finalised: false,
+  };
+  _sessions.set(id, state);
+  _renderTabStrip();
+  return state;
+}
+
+function _renderTabStrip() {
+  const strip = document.getElementById('session-tabs');
+  // Remove old tabs (keep the + button)
+  strip.querySelectorAll('.session-tab').forEach(el => el.remove());
+  const newBtn = document.getElementById('session-new-btn');
+
+  _sessions.forEach((s, id) => {
+    const tab = document.createElement('div');
+    tab.className = 'session-tab' + (id === _activeSessionId ? ' active' : '');
+    tab.id = `tab-${id}`;
+    tab.onclick = () => _switchSession(id);
+
+    // Status indicator
+    let indicator = '';
+    if (!s.finished) {
+      indicator = `<span class="session-tab-spinner"></span>`;
+    } else if (s.runId && id !== _activeSessionId) {
+      indicator = `<span class="session-tab-done"></span>`;
+    }
+
+    tab.innerHTML = `
+      ${indicator}
+      <span class="session-tab-label">${escHtml(s.label)}</span>
+      ${_sessions.size > 1 ? `<button class="session-tab-close" onclick="event.stopPropagation();closeSession('${id}')" title="Close">✕</button>` : ''}
+    `;
+    strip.insertBefore(tab, newBtn);
+  });
+
+  // Disable + button when at max
+  newBtn.disabled = _sessions.size >= _MAX_SESSIONS;
+}
+
+function _switchSession(id) {
+  if (!_sessions.has(id)) return;
+  _activeSessionId = id;
+  // Show/hide panes
+  _sessions.forEach((s, sid) => {
+    s.msgsEl.classList.toggle('active', sid === id);
+  });
+  _renderTabStrip();
+  // Sync trace panel to active session's data
+  _syncTracePanelToSession(_sessions.get(id));
+  // Clear defect cards area (session-specific cards would need more work; simpler to clear)
+  document.getElementById('defect-cards').style.display = 'none';
+  document.getElementById('defect-cards').innerHTML = '';
+  // Sync send btn
+  const s = _sessions.get(id);
+  document.getElementById('agent-send').disabled = !s.finished;
+}
+
+function newSession() {
+  if (_sessions.size >= _MAX_SESSIONS) return;
+  const s = _makeSession();
+  _switchSession(s.id);
+}
+
+function closeSession(id) {
+  if (!_sessions.has(id)) return;
+  const s = _sessions.get(id);
+  // Kill SSE if running
+  if (s.es) { s.es.close(); s.es = null; }
+  if (s.runTimer) { clearInterval(s.runTimer); }
+  // Remove DOM pane
+  s.msgsEl.remove();
+  _sessions.delete(id);
+  // Switch to another session
+  if (_sessions.size === 0) {
+    // Always keep at least 1
+    const fresh = _makeSession();
+    _switchSession(fresh.id);
+  } else if (_activeSessionId === id) {
+    const next = _sessions.keys().next().value;
+    _switchSession(next);
+  } else {
+    _renderTabStrip();
+  }
+}
+
+// ── Initialise with first session ─────────────────────────────
+const _firstSession = _makeSession();
+_switchSession(_firstSession.id);
+
+// ── Reconnect to in-flight run after page reload ──────────────
+(async function _reconnectInFlight() {
+  const runId = sessionStorage.getItem('dhruv_active_run');
+  if (!runId) return;
+  // Validate: run_id must be alphanumeric + hyphens/underscores only (UUID-like, server-issued)
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(runId)) {
+    sessionStorage.removeItem('dhruv_active_run');
+    return;
+  }
+  try {
+    const url = new URL('/api/chat/stream', location.origin);
+    url.searchParams.set('run_id', runId);
+    url.searchParams.set('after', '999999');
+    const res = await fetch(url.toString(), { method: 'GET' });
+    // If 404 — run expired, clear
+    if (res.status === 404) { sessionStorage.removeItem('dhruv_active_run'); return; }
+    // Run still exists — reconnect
+    const s = _sessions.get(_activeSessionId);
+    if (!s || s.runId) return;  // already has a run
+    s.runId    = runId;
+    s.finished = false;
+    s.label    = 'Reconnecting…';
+    _renderTabStrip();
+    _appendMessage(s, 'agent', '', true);
+    s.thinking.querySelector(`.dhruv-status-main`)?.setAttribute('id', `status-main-${s.id}`);
+    s.thinking.querySelector(`.dhruv-status-sub`)?.setAttribute('id', `status-sub-${s.id}`);
+    s.thinking.querySelector(`[id^=status-eta]`)?.setAttribute('id', `status-eta-${s.id}`);
+    s.thinking.querySelector(`[id^=status-elapsed]`)?.setAttribute('id', `status-elapsed-${s.id}`);
+    s.thinking.querySelector(`[id^=status-eta-text]`)?.setAttribute('id', `status-eta-text-${s.id}`);
+    _openSSE(s);
+  } catch(_) {}
+})();
+
+// ── Trace panel sync (shared panel, shows active session's data) ──
+function _syncTracePanelToSession(s) {
+  // Re-render plan
+  const planSec = document.getElementById('plan-section');
+  const planOl  = document.getElementById('plan-steps');
+  if (s.planSteps && s.planSteps.length) {
+    planOl.innerHTML = '';
+    s.planSteps.forEach((step, i) => {
+      const li = document.createElement('li');
+      li.className = 'plan-step';
+      li.id = `plan-step-${i}`;
+      li.innerHTML = `<span class="step-indicator"></span>${step.description || step.skill || step}`;
+      planOl.appendChild(li);
+    });
+    planSec.style.display = '';
+  } else {
+    planSec.style.display = 'none';
+    planOl.innerHTML = '';
+  }
+  // Re-render memory
+  _renderMemoryUsedForSession(s);
+  // Trace entries: sessions store their trace HTML snapshot
+  const container = document.getElementById('trace-entries');
+  if (s._traceHtml != null) {
+    container.innerHTML = s._traceHtml;
+  } else {
+    container.innerHTML = '<div class="trace-empty" id="trace-empty">Reasoning trace will appear here when the agent runs.</div>';
+  }
+}
+
+// ── Prefill from Bruno "Ask Quinn" flow ────────────────────────
+(function() {
+  const prefill = sessionStorage.getItem('dhruv_prefill');
+  if (prefill) {
+    sessionStorage.removeItem('dhruv_prefill');
+    const ta = document.getElementById('agent-input');
+    if (ta) {
+      ta.value = prefill;
+      ta.dispatchEvent(new Event('input'));
+      // Auto-submit after a tick so the session is ready
+      setTimeout(() => submitMessage(), 120);
+    }
+  }
+
+  // ── Prefill from nudge banner ?msg=... ────────────────────────
+  const urlParams = new URLSearchParams(location.search);
+  const msgParam  = urlParams.get('msg');
+  if (msgParam) {
+    history.replaceState({}, '', location.pathname); // clean URL
+    const ta = document.getElementById('agent-input');
+    if (ta) {
+      ta.value = msgParam;
+      ta.dispatchEvent(new Event('input'));
+      setTimeout(() => submitMessage(), 150);
+    }
+  }
+})();
+
+// ── Auto-resize textarea ───────────────────────────────────────
+const _ta = document.getElementById('agent-input');
+_ta.addEventListener('input', () => {
+  _ta.style.height = 'auto';
+  _ta.style.height = Math.min(_ta.scrollHeight, 160) + 'px';
+  document.getElementById('char-count').textContent = `${_ta.value.length} / 4000`;
+});
+_ta.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitMessage(); }
+});
+
+// ── Quick chip shortcuts ───────────────────────────────────────
+function sendQuick(text) {
+  _ta.value = text;
+  submitMessage();
+}
+
+// ── Submit ─────────────────────────────────────────────────────
+async function submitMessage() {
+  const msg = _ta.value.trim();
+  if (!msg) return;
+
+  const s = _sessions.get(_activeSessionId);
+  if (!s) return;
+
+  // Dismiss welcome
+  s.msgsEl.querySelector('.agent-welcome')?.remove();
+
+  _ta.value = '';
+  _ta.style.height = 'auto';
+  document.getElementById('char-count').textContent = '0 / 4000';
+  document.getElementById('agent-send').disabled = true;
+
+  // Duplicate / redundant check — compare against last user message this session
+  const lastUser = [...s.msgsEl.querySelectorAll('.user-row .msg-bubble')].slice(-1)[0]?.textContent?.trim();
+  if (lastUser && _isSimilarEnough(msg, lastUser)) {
+    // Show a soft warning inline instead of re-running
+    const warn = document.createElement('div');
+    warn.style.cssText = 'font-size:12px;color:var(--text-3);padding:4px 8px;background:var(--surface);border:1px solid var(--border);border-radius:8px;margin:0 0 8px';
+    warn.innerHTML = `Looks similar to your last question. <button style="background:none;border:none;color:var(--primary-blue,#1F497D);cursor:pointer;font-size:12px;padding:0" onclick="this.closest('div').remove();_forceSubmit(${JSON.stringify(msg)})">Send anyway</button>`;
+    s.msgsEl.appendChild(warn);
+    _scrollBottom(s);
+    _ta.value = msg; // restore input
+    _ta.dispatchEvent(new Event('input'));
+    document.getElementById('agent-send').disabled = false;
+    return;
+  }
+
+  // Update session label from first message
+  if (s.label.startsWith('Chat ') && !s.runId) {
+    s.label = msg.slice(0, 28) + (msg.length > 28 ? '…' : '');
+    _renderTabStrip();
+  }
+
+  s.finished      = false;
+  s.accumulated   = '';
+  s._finalised    = false;
+  s.lastSseEvents = [];
+  s.blocked       = false;
+  s.blockedByFailure = null;
+  s.isSkillMode      = msg.startsWith('/');
+  s.lastMsg          = msg;
+  s._skillTraceEmitted = false;
+
+  _appendMessage(s, 'user', msg);
+  s.thinking = _appendMessage(s, 'agent', '', true);
+
+  // Skill mode: label the bubble immediately so it reads like CLI output
+  if (msg.startsWith('/') && s.thinking) {
+    const bub = s.thinking.querySelector('.msg-bubble');
+    if (bub) {
+      const skillName = msg.split(/\s/)[0];
+      const label = document.createElement('div');
+      label.style.cssText = 'font-size:11px;font-family:monospace;color:var(--text-3);margin-bottom:6px;opacity:0.8';
+      label.textContent = `▶ ${skillName}`;
+      bub.insertBefore(label, bub.firstChild);
+    }
+  }
+  _scrollBottom(s);
+
+  try {
+    const res = await fetch('/api/agent/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg })
+    });
+    const data = await res.json();
+    if (data.error) {
+      _replaceThinker(s, data.error);
+      document.getElementById('agent-send').disabled = false;
+      return;
+    }
+    s.runId = data.run_id;
+    // Only store server-issued run_id that matches expected format
+    if (/^[a-zA-Z0-9_-]{1,128}$/.test(data.run_id)) {
+      sessionStorage.setItem('dhruv_active_run', data.run_id);
+    }
+    _renderTabStrip();
+    _openSSE(s);
+  } catch(err) {
+    _replaceThinker(s, 'Connection error — please try again.');
+    document.getElementById('agent-send').disabled = false;
+    s.finished = true;
+    _renderTabStrip();
+  }
+}
+
+// ── SSE listener (per session) ────────────────────────────────
+function _openSSE(s) {
+  if (s.es) { s.es.close(); s.es = null; }
+  s.es = new EventSource(`/api/chat/stream?run_id=${s.runId}`);
+  // Expose for bug-report (active session's events)
+  if (s.id === _activeSessionId) window._lastSseEvents = s.lastSseEvents;
+
+  s.es.onmessage = e => {
+    try {
+      const evt = JSON.parse(e.data);
+
+      // Inject synthetic trace entries for skill-mode runs on first text chunk
+      if (s.isSkillMode && !s._skillTraceEmitted && (evt.type === 'text' || evt.type === 'start')) {
+        s._skillTraceEmitted = true;
+        const skillName = (s.lastMsg || '').split(/\s/)[0].replace(/^\//, '') || 'skill';
+        const args = (s.lastMsg || '').slice(skillName.length + 1).trim();
+        _addTraceEntry(s, 'thought', 'Thought', `Direct skill invocation — routing to /${skillName}${args ? ' with args' : ''}`);
+        _addTraceEntry(s, 'action', `Action: /${skillName}`, args || '(no args)');
+        _setStatus(s, `Running /${skillName}…`, args.slice(0, 60) || '');
+      }
+
+      if (evt.type === 'done' || evt.type === 'error') {
+        // Skill-mode: close observation trace entry
+        if (s.isSkillMode && s._skillTraceEmitted) {
+          const preview = s.accumulated.replace(/\s+/g, ' ').trim().slice(0, 200);
+          _addTraceEntry(s, 'obs', 'Observation', preview + (s.accumulated.length > 200 ? '…' : ''));
+        }
+        s.es.close(); s.es = null;
+        if (evt.type === 'error') {
+          _replaceThinker(s, 'Error: ' + (evt.message || 'Unknown error'));
+          _onSessionFinished(s, false);
+        } else {
+          _finaliseRun(s);
+        }
+        return;
+      }
+      _handleEvent(s, evt);
+      s.lastSseEvents.push(evt);
+      if (s.id === _activeSessionId) window._lastSseEvents = s.lastSseEvents;
+      if (evt.type === 'text' || evt.type === 'result') {
+        const chunk = evt.text || evt.result || '';
+        s.accumulated += chunk;
+        if (s.thinking && s.id === _activeSessionId) {
+          // Live-stream text chunks into the bubble (skill / CLI mode)
+          const bub = s.thinking.querySelector('.msg-bubble');
+          if (bub) {
+            bub.classList.remove('thinking');
+            // Find or create streaming pre element
+            let pre = bub.querySelector('.stream-pre');
+            if (!pre) {
+              bub.innerHTML = '';
+              pre = document.createElement('pre');
+              pre.className = 'stream-pre';
+              pre.style.cssText = 'margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:13px;line-height:1.6;color:var(--text-1)';
+              bub.appendChild(pre);
+            }
+            pre.textContent += chunk;
+          }
+          const preview = s.accumulated.replace(/\s+/g, ' ').trim().slice(-80);
+          _setStatus(s, null, preview || '');
+          _scrollBottom(s);
+        }
+      }
+    } catch(_) {}
+  };
+
+  s.es.addEventListener('done', () => {
+    if (!s.es) return;   // already handled by onmessage
+    s.es.close(); s.es = null;
+    _finaliseRun(s);
+  });
+
+  s.es.onerror = () => {
+    s.es.close(); s.es = null;
+    _replaceThinker(s, s.accumulated || 'Run ended unexpectedly.');
+    _onSessionFinished(s, false);
+  };
+}
+
+// ── Event router (per session) ────────────────────────────────
+function _handleEvent(s, evt) {
+  const isActive = s.id === _activeSessionId;
+  switch(evt.type) {
+
+    case 'agent_plan':
+      s.planSteps = evt.plan || [];
+      s.planTotal = s.planSteps.length;
+      s.planDone  = 0;
+      if (isActive) {
+        renderPlan(s.planSteps);
+      }
+      _setStatus(s, 'Planning…', (s.planSteps).map(p => p.description).join(' → '));
+      break;
+
+    case 'agent_thought':
+      _addTraceEntry(s, 'thought', 'Thought', evt.thought || evt.text || '');
+      _setStatus(s, 'Thinking…', evt.thought || evt.text || '');
+      break;
+
+    case 'agent_action':
+      _addTraceEntry(s, 'action', `Action: ${evt.skill || evt.action || ''}`, evt.args || evt.text || '');
+      if (isActive) advancePlanStep(evt.step_index);
+      s.currentSkill  = evt.skill || null;
+      s.stepEtaStart  = Date.now();
+      _setStatus(s, `Running /${evt.skill || evt.action || '…'}`, evt.args || '');
+      break;
+
+    case 'agent_observation':
+      _addTraceEntry(s, 'obs', 'Observation', evt.content || evt.text || '');
+      if (isActive) completePlanStep(evt.step_index);
+      s.planDone = (evt.step_index != null ? evt.step_index + 1 : s.planDone + 1);
+      if (s.currentSkill && s.stepEtaStart !== null) {
+        _etaRecord(s.currentSkill, (Date.now() - s.stepEtaStart) / 1000);
+      }
+      s.currentSkill  = null;
+      s.stepEtaStart  = null;
+      _setStatus(s, 'Processing result…', '');
+      break;
+
+    case 'agent_memory':
+      showMemoryChip(evt);
+      _addTraceEntry(s, 'memory', 'Memory', `Injected: ${evt.obs_count || 0} obs, ${evt.pref_count || 0} prefs`);
+      _setStatus(s, 'Loading memory context…', `${evt.obs_count || 0} observations, ${evt.pref_count || 0} preferences`);
+      break;
+
+    case 'agent_memory_update':
+      s.memUpdates.push(evt);
+      if (isActive) _renderMemoryUsedForSession(s);
+      break;
+
+    case 'agent_warning':
+      _addTraceEntry(s, 'warn', '⚠ Warning', evt.text || '');
+      _setStatus(s, '⚠ ' + (evt.text || '').slice(0, 80), '');
+      if (evt.blocked_by_failure) {
+        s.blockedByFailure = {
+          failed: evt.failed_step || '',
+          blocked: evt.blocked_step || '',
+          msg: evt.text || '',
+        };
+      }
+      break;
+
+    case 'injection_blocked':
+      s.blocked = true;
+      if (isActive) setSecurity(true, evt.pattern || 'injection');
+      _addTraceEntry(s, 'security', '🚨 Blocked', evt.message || 'Prompt injection detected and blocked.');
+      _replaceThinker(s, '⚠ This message was blocked by the security guard.\n\nReason: ' + (evt.message || 'Injection pattern detected.'));
+      _onSessionFinished(s, false);
+      break;
+
+    case 'defect_candidate':
+      if (isActive) showDefectCard(evt.draft || evt);
+      _addTraceEntry(s, 'defect', '🐛 Defect candidate', `${evt.draft?.title || 'FAIL detected'} — raise defect?`);
+      break;
+
+    case 'hitl':
+      _addTraceEntry(s, 'thought', '⏸ Input needed', evt.question || '');
+      _setStatus(s, 'Waiting for your answer…', evt.question || '');
+      if (isActive) _renderHitlCard(s, evt);
+      break;
+  }
+}
+
+// ── HITL inline question card ─────────────────────────────────
+function _renderHitlCard(s, evt) {
+  if (!s.thinking) return;
+  const bub = s.thinking.querySelector('.msg-bubble');
+  if (!bub) return;
+  bub.classList.remove('thinking');
+  bub.innerHTML = '';
+
+  const card = document.createElement('div');
+  card.style.cssText = 'background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.3);border-radius:10px;padding:14px 16px;font-size:13px;line-height:1.5';
+
+  const label = document.createElement('div');
+  label.style.cssText = 'font-weight:600;margin-bottom:8px;color:var(--accent,#6366f1)';
+  label.textContent = '⏸ ' + (evt.skill ? `/${evt.skill} needs a bit more context` : 'One quick question');
+  card.appendChild(label);
+
+  // Split question from "Possible matches:" suggestions if present
+  const fullQ = evt.question || '';
+  const matchesSplit = fullQ.split('\n\nPossible matches:');
+  const questionText = matchesSplit[0].trim();
+  const suggestionsText = matchesSplit[1] ? matchesSplit[1].trim() : '';
+
+  const q = document.createElement('div');
+  q.style.cssText = 'margin-bottom:10px;color:var(--text-1)';
+  q.textContent = questionText;
+  card.appendChild(q);
+
+  // Suggestion chips for disambiguation
+  if (suggestionsText) {
+    const chipRow = document.createElement('div');
+    chipRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px';
+    suggestionsText.split(',').map(s => s.trim()).filter(Boolean).forEach(suggestion => {
+      const chip = document.createElement('button');
+      chip.textContent = suggestion;
+      chip.style.cssText = 'padding:4px 10px;border:1px solid rgba(99,102,241,0.4);border-radius:14px;background:rgba(99,102,241,0.1);color:var(--accent,#6366f1);font-size:12px;cursor:pointer;font-family:inherit';
+      chip.onmouseenter = () => chip.style.background = 'rgba(99,102,241,0.2)';
+      chip.onmouseleave = () => chip.style.background = 'rgba(99,102,241,0.1)';
+      chip.onclick = () => { inp.value = suggestion; submitHitl(); };
+      chipRow.appendChild(chip);
+    });
+    card.appendChild(chipRow);
+  }
+
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;align-items:center';
+
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.placeholder = suggestionsText ? 'Or type your own answer…' : 'Your answer…';
+  inp.style.cssText = 'flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text-1);font-size:13px;font-family:inherit;outline:none';
+
+  const btn = document.createElement('button');
+  btn.textContent = 'Continue →';
+  btn.style.cssText = 'padding:7px 14px;background:var(--accent,#6366f1);color:#fff;border:none;border-radius:6px;font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap';
+
+  const submitHitl = () => {
+    const answer = inp.value.trim();
+    if (!answer) { inp.focus(); return; }
+    btn.disabled = true;
+    inp.disabled = true;
+    btn.textContent = '…';
+    fetch('/api/agent/hitl', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({run_id: s.runId, answer}),
+    }).then(r => r.json()).then(data => {
+      if (data.ok) {
+        card.style.opacity = '0.5';
+        const ack = document.createElement('div');
+        ack.style.cssText = 'margin-top:8px;color:var(--text-3);font-size:12px';
+        ack.textContent = '✓ Received — continuing…';
+        card.appendChild(ack);
+        // Re-open SSE stream to receive remaining events
+        s._finalised = false;
+        _openSSE(s);
+      } else {
+        btn.disabled = false; inp.disabled = false;
+        btn.textContent = 'Continue →';
+        inp.style.borderColor = '#ef4444';
+      }
+    }).catch(() => {
+      btn.disabled = false; inp.disabled = false; btn.textContent = 'Continue →';
+    });
+  };
+
+  btn.onclick = submitHitl;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') submitHitl(); });
+
+  row.appendChild(inp);
+  row.appendChild(btn);
+  card.appendChild(row);
+  bub.appendChild(card);
+  setTimeout(() => inp.focus(), 50);
+}
+
+// ── Finalise run ──────────────────────────────────────────────
+function _finaliseRun(s) {
+  if (s._finalised) return;   // guard against double-fire
+  s._finalised = true;
+  const text = s.accumulated;
+  if (s.thinking) {
+    const bub = s.thinking.querySelector('.msg-bubble');
+    bub.classList.remove('thinking');
+    bub.innerHTML = '';
+
+    if (s.blockedByFailure) {
+      const warn = document.createElement('div');
+      warn.style.cssText = 'background:rgba(255,100,60,0.1);border:1px solid rgba(255,100,60,0.35);border-radius:8px;padding:12px 14px;font-size:13px;line-height:1.5';
+      warn.innerHTML = `
+        <div style="font-weight:600;margin-bottom:6px;color:#ff6433">⚠ Step failed — downstream steps skipped</div>
+        <div><strong>Failed:</strong> ${s.blockedByFailure.failed || 'Step 1'}</div>
+        <div style="margin-top:4px"><strong>Skipped:</strong> ${s.blockedByFailure.blocked || 'Step 2'}</div>
+        <div style="margin-top:8px;color:var(--text-3);font-size:12px">Fix the issue above (e.g. re-authenticate) and try again.</div>
+      `;
+      bub.appendChild(warn);
+      s.blockedByFailure = null;
+      if (text && text.trim()) {
+        const sep = document.createElement('div');
+        sep.style.cssText = 'height:1px;background:var(--border);margin:10px 0';
+        bub.appendChild(sep);
+        bub.appendChild(_renderMarkdown(text));
+      }
+    } else if (text && text.trim()) {
+      // If we streamed a pre element during the run, replace it with rendered markdown
+      const existingPre = bub.querySelector('.stream-pre');
+      if (existingPre) { bub.innerHTML = ''; }
+      bub.appendChild(_renderMarkdown(text));
+    } else {
+      bub.textContent = '(no output)';
+    }
+
+    // Follow-up suggestion chips
+    const suggestions = _inferSuggestions(text || '');
+    if (suggestions.length) {
+      const chips = document.createElement('div');
+      chips.style.cssText = 'margin-top:12px;display:flex;flex-wrap:wrap;gap:6px';
+      suggestions.forEach(sg => {
+        const btn = document.createElement('button');
+        btn.style.cssText = 'padding:5px 12px;border:1px solid var(--border);border-radius:16px;background:var(--surface-2,var(--bg));color:var(--text-2);font-size:12px;cursor:pointer;font-family:inherit;transition:background .15s';
+        btn.textContent = sg.label;
+        btn.title = sg.prompt;
+        btn.onmouseenter = () => btn.style.background = 'var(--border)';
+        btn.onmouseleave = () => btn.style.background = 'var(--surface-2,var(--bg))';
+        btn.onclick = () => {
+          // Switch to this session if not already active
+          if (_activeSessionId !== s.id) _switchSession(s.id);
+          document.getElementById('agent-input').value = sg.prompt;
+          document.getElementById('agent-input').dispatchEvent(new Event('input'));
+          chips.remove();
+        };
+        chips.appendChild(btn);
+      });
+      bub.appendChild(chips);
+    }
+
+    // GENERATE_PROPOSALS: bridge — parse structured proposals from increment-impact
+    _renderGenerateProposals(s, bub, text || '');
+
+    s.thinking = null;
+  }
+  s.blockedByFailure = null;
+  _onSessionFinished(s, true);
+}
+
+function _onSessionFinished(s, success) {
+  s.finished = true;
+  sessionStorage.removeItem('dhruv_active_run');
+  _stopRunTimer(s);
+  _renderTabStrip();
+
+  // If background session → bell notification
+  if (s.id !== _activeSessionId) {
+    const preview = s.accumulated.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const title   = success ? `✅ ${s.label}` : `⚠ ${s.label}`;
+    const body    = preview || (success ? 'Run complete' : 'Run failed');
+    if (typeof pushNotification === 'function') {
+      pushNotification(title, body, 'agent:' + s.id);
+    }
+  } else {
+    document.getElementById('agent-send').disabled = false;
+    _scrollBottom(s);
+  }
+}
+
+// ── Handle notification click — base.html calls _switchSession(sessionId) ──
+// Intercept agent: prefixed IDs; fall through for anything else
+window.switchSession = function(sessionId) {
+  if (typeof sessionId === 'string' && sessionId.startsWith('agent:')) {
+    const sid = sessionId.replace('agent:', '');
+    _switchSession(sid);
+  }
+};
+
+// ── Lightweight markdown renderer ─────────────────────────────
+function _renderMarkdown(md) {
+  const div = document.createElement('div');
+  div.className = 'md-body';
+  const sections = md.split(/\n---\n/);
+  sections.forEach((sec, si) => {
+    if (si > 0) {
+      const hr = document.createElement('hr');
+      hr.style.cssText = 'border:none;border-top:1px solid var(--border);margin:12px 0';
+      div.appendChild(hr);
+    }
+    const lines = sec.split('\n');
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { i++; continue; }
+      const hm = line.match(/^(#{1,3})\s+(.*)/);
+      if (hm) {
+        const h = document.createElement('h' + Math.min(hm[1].length + 2, 6));
+        h.style.cssText = 'margin:10px 0 4px;font-size:' + (hm[1].length === 1 ? '15' : hm[1].length === 2 ? '14' : '13') + 'px;font-weight:600;color:var(--text-1)';
+        h.innerHTML = _inlineMd(hm[2]);
+        div.appendChild(h); i++; continue;
+      }
+      if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
+        const tableLines = [];
+        while (i < lines.length && lines[i].trim().startsWith('|')) { tableLines.push(lines[i]); i++; }
+        const rows = tableLines.filter(l => !/^\|[\s\-:|]+\|$/.test(l.trim()));
+        if (rows.length > 0) {
+          const tbl = document.createElement('table');
+          tbl.style.cssText = 'width:100%;border-collapse:collapse;font-size:12px;margin:8px 0';
+          rows.forEach((row, ri) => {
+            const tr = document.createElement('tr');
+            const cells = row.split('|').slice(1, -1);
+            cells.forEach(cell => {
+              const td = document.createElement(ri === 0 ? 'th' : 'td');
+              td.style.cssText = ri === 0
+                ? 'padding:5px 8px;text-align:left;border-bottom:2px solid var(--border);font-weight:600;color:var(--text-2);font-size:11px;text-transform:uppercase;letter-spacing:.04em'
+                : 'padding:5px 8px;border-bottom:1px solid var(--border);color:var(--text-1)';
+              td.innerHTML = _inlineMd(cell.trim());
+              tr.appendChild(td);
+            });
+            tbl.appendChild(tr);
+          });
+          div.appendChild(tbl);
+        }
+        continue;
+      }
+      if (/^[-*]\s/.test(line)) {
+        const ul = document.createElement('ul');
+        ul.style.cssText = 'margin:4px 0;padding-left:20px;';
+        while (i < lines.length && /^[-*]\s/.test(lines[i])) {
+          const li = document.createElement('li');
+          li.style.cssText = 'font-size:13px;color:var(--text-1);margin:2px 0';
+          li.innerHTML = _inlineMd(lines[i].replace(/^[-*]\s/, ''));
+          ul.appendChild(li); i++;
+        }
+        div.appendChild(ul); continue;
+      }
+      if (/^\d+\.\s/.test(line)) {
+        const ol = document.createElement('ol');
+        ol.style.cssText = 'margin:4px 0;padding-left:22px;';
+        while (i < lines.length && /^\d+\.\s/.test(lines[i])) {
+          const li = document.createElement('li');
+          li.style.cssText = 'font-size:13px;color:var(--text-1);margin:2px 0';
+          li.innerHTML = _inlineMd(lines[i].replace(/^\d+\.\s/, ''));
+          ol.appendChild(li); i++;
+        }
+        div.appendChild(ol); continue;
+      }
+      if (line.startsWith('```')) {
+        const pre = document.createElement('pre');
+        pre.style.cssText = 'background:var(--surface-2,var(--bg));border:1px solid var(--border);border-radius:6px;padding:10px 12px;font-size:11.5px;overflow-x:auto;margin:6px 0;white-space:pre-wrap;word-break:break-word;color:var(--text-1)';
+        i++;
+        const code = [];
+        while (i < lines.length && !lines[i].startsWith('```')) { code.push(lines[i]); i++; }
+        i++;
+        pre.textContent = code.join('\n');
+        div.appendChild(pre); continue;
+      }
+      const p = document.createElement('p');
+      p.style.cssText = 'margin:4px 0;font-size:13px;color:var(--text-1);line-height:1.55';
+      p.innerHTML = _inlineMd(line);
+      div.appendChild(p); i++;
+    }
+  });
+  return div;
+}
+
+function _inlineMd(s) {
+  return s
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g,     '<em>$1</em>')
+    .replace(/`(.+?)`/g,       '<code style="background:var(--surface-2,var(--bg));padding:1px 4px;border-radius:3px;font-size:11px">$1</code>');
+}
+
+// ── Follow-up suggestion inference ───────────────────────────
+function _inferSuggestions(text) {
+  const t = text.toLowerCase();
+  const suggestions = [];
+  if (t.includes('.docx') || t.includes('test case generated') || t.includes('tc-')) {
+    suggestions.push({ label: '→ Review for completeness', prompt: 'Review the generated test case for completeness and quality' });
+    suggestions.push({ label: '→ Log a result', prompt: 'Log a test result for this test case' });
+    suggestions.push({ label: '→ Generate a variant', prompt: 'Generate edge case variants of this test case' });
+  } else if (t.includes('coverage') && (t.includes('gap') || t.includes('missing') || t.includes('uncovered'))) {
+    suggestions.push({ label: '→ Generate test for top gap', prompt: 'Generate a test case for the top coverage gap' });
+    suggestions.push({ label: '→ Assign gaps to team', prompt: 'Assign the coverage gaps to team members' });
+  } else if (t.includes('finding') || t.includes('high') || t.includes('medium') || t.includes('review')) {
+    suggestions.push({ label: '→ Generate variants', prompt: 'Generate edge case variants based on the review findings' });
+    suggestions.push({ label: '→ Log a result', prompt: 'Log a test result against this test case' });
+  } else if (t.includes('fail') || t.includes('blocked') || t.includes('pass rate')) {
+    suggestions.push({ label: '→ Raise a defect', prompt: 'Raise a defect for this test failure' });
+    suggestions.push({ label: '→ View trends', prompt: 'Show my test execution trends' });
+  } else if (t.includes('atc') || t.includes('incident') || t.includes('quality')) {
+    suggestions.push({ label: '→ Run smoke tests', prompt: 'Select the most critical smoke tests to run now' });
+    suggestions.push({ label: '→ Coverage gaps', prompt: 'Check coverage gaps for standard' });
+  } else if (t.includes('smoke') || t.includes('p1')) {
+    suggestions.push({ label: '→ Assign to team', prompt: 'Assign these smoke tests to team members' });
+    suggestions.push({ label: '→ Log results', prompt: 'Log test results for the smoke test run' });
+  } else if (text.length > 200) {
+    suggestions.push({ label: '→ What should I do next?', prompt: 'What should I do next based on this?' });
+    suggestions.push({ label: '→ Save a quick note', prompt: 'Save a quick note about this finding' });
+  }
+  return suggestions.slice(0, 3);
+}
+
+// ── Message rendering (per session) ──────────────────────────
+function _appendMessage(s, role, text, thinking = false) {
+  const row = document.createElement('div');
+  row.className = 'msg-row' + (role === 'user' ? ' user-row' : '');
+
+  const av = document.createElement('div');
+  av.className = 'msg-avatar';
+  av.innerHTML = role === 'user' ? _userInitials :
+    `<svg width="14" height="14" viewBox="0 0 32 32" fill="none"><path d="M16 1 Q19 12 16 16 Q13 12 16 1Z" fill="#F5A623"/><path d="M31 16 Q20 19 16 16 Q20 13 31 16Z" fill="#F5A623"/><path d="M16 31 Q13 20 16 16 Q19 20 16 31Z" fill="#F5A623"/><path d="M1 16 Q12 13 16 16 Q12 19 1 16Z" fill="#F5A623"/></svg>`;
+
+  const bub = document.createElement('div');
+  bub.className = 'msg-bubble' + (thinking ? ' thinking' : '');
+
+  if (thinking) {
+    bub.innerHTML = `
+      <div class="dhruv-status-bubble">
+        <div class="dhruv-spinner"></div>
+        <div class="dhruv-status-lines">
+          <div class="dhruv-status-main" id="status-main-${s.id}">Thinking…</div>
+          <div class="dhruv-status-sub" id="status-sub-${s.id}"></div>
+          <div id="status-eta-${s.id}" style="font-size:11px;color:var(--text-3);margin-top:3px;display:none">
+            <span id="status-elapsed-${s.id}">0s</span>
+            <span id="status-eta-text-${s.id}"></span>
+          </div>
+        </div>
+      </div>`;
+    _startRunTimer(s);
+  } else {
+    bub.textContent = text;
+  }
+
+  row.appendChild(av);
+  row.appendChild(bub);
+  s.msgsEl.appendChild(row);
+  return row;
+}
+
+// ── ETA / elapsed timer (per session) ────────────────────────
+const _SKILL_ETA_FALLBACK = {
+  'generate-test':      55, 'generate-variants': 45, 'generate-e2e': 90,
+  'generate-test-matrix': 75, 'generate-bruno': 50, 'coverage-gap': 35,
+  'review-test': 30, 'suggest-tests': 30, 'pre-release-audit': 60,
+  'smoke-test': 20, 'increment-impact': 40, 'tr-impact': 35,
+  'app-coverage': 25, 'log-result': 20, 'raise-defect': 20,
+  'assign-tests': 15, 'catalog': 25, 'run-bruno': 45,
+  'quality-status': 20, 'whats-next': 20,
+};
+const _DEFAULT_ETA     = 40;
+const _ETA_STORE_KEY   = 'eam-skill-eta-samples';
+const _ETA_MAX_SAMPLES = 10;
+
+function _etaLoad() {
+  try { return JSON.parse(localStorage.getItem(_ETA_STORE_KEY) || '{}'); } catch { return {}; }
+}
+function _etaSave(data) {
+  try { localStorage.setItem(_ETA_STORE_KEY, JSON.stringify(data)); } catch {}
+}
+function _etaRecord(skill, durationSec) {
+  if (!skill || durationSec < 2) return;
+  const data = _etaLoad();
+  if (!data[skill]) data[skill] = [];
+  data[skill].push(Math.round(durationSec));
+  if (data[skill].length > _ETA_MAX_SAMPLES) data[skill].shift();
+  _etaSave(data);
+}
+function _etaGet(skill) {
+  const data    = _etaLoad();
+  const samples = data[skill];
+  if (samples && samples.length >= 2) {
+    const sorted = [...samples].sort((a, b) => a - b);
+    const mid    = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0
+      ? Math.round((sorted[mid-1] + sorted[mid]) / 2)
+      : sorted[mid];
+  }
+  return _SKILL_ETA_FALLBACK[skill] || _DEFAULT_ETA;
+}
+
+function _startRunTimer(s) {
+  s.runStartTs   = Date.now();
+  s.currentSkill = null;
+  s.stepEtaStart = null;
+  s.planTotal    = 0;
+  s.planDone     = 0;
+  if (s.runTimer) clearInterval(s.runTimer);
+  s.runTimer = setInterval(() => _tickTimer(s), 1000);
+  const etaRow = s.thinking?.querySelector(`#status-eta-${s.id}`);
+  if (etaRow) etaRow.style.display = 'block';
+}
+
+function _stopRunTimer(s) {
+  if (s.runTimer) { clearInterval(s.runTimer); s.runTimer = null; }
+}
+
+function _tickTimer(s) {
+  if (!s.thinking) { _stopRunTimer(s); return; }
+  const elapsed   = Math.floor((Date.now() - s.runStartTs) / 1000);
+  const elapsedEl = s.thinking.querySelector(`#status-elapsed-${s.id}`);
+  const etaEl     = s.thinking.querySelector(`#status-eta-text-${s.id}`);
+  if (!elapsedEl) return;
+
+  elapsedEl.textContent = elapsed >= 60
+    ? `${Math.floor(elapsed/60)}m ${elapsed%60}s elapsed`
+    : `${elapsed}s elapsed`;
+
+  if (s.currentSkill && s.stepEtaStart !== null && etaEl) {
+    const expected   = _etaGet(s.currentSkill);
+    const stepElapsed = Math.floor((Date.now() - s.stepEtaStart) / 1000);
+    const remaining  = Math.max(0, expected - stepElapsed);
+    etaEl.textContent = remaining > 0 ? ` · ~${remaining}s left` : ' · finishing…';
+  } else if (etaEl) {
+    etaEl.textContent = '';
+  }
+
+  if (s.planTotal > 1) {
+    const mainEl = s.thinking.querySelector(`#status-main-${s.id}`);
+    if (mainEl && mainEl.textContent.startsWith('Running /')) {
+      const base = mainEl.textContent.replace(/\s+\(\d+\/\d+\)$/, '');
+      mainEl.textContent = `${base} (${s.planDone + 1}/${s.planTotal})`;
+    }
+  }
+}
+
+function _setStatus(s, main, sub) {
+  if (!s.thinking) return;
+  const m = s.thinking.querySelector(`#status-main-${s.id}`);
+  const sb = s.thinking.querySelector(`#status-sub-${s.id}`);
+  if (m && main) m.textContent = main;
+  if (sb) sb.textContent = sub || '';
+  if (s.id === _activeSessionId) _scrollBottom(s);
+}
+
+function _replaceThinker(s, text) {
+  if (s.thinking) {
+    const bub = s.thinking.querySelector('.msg-bubble');
+    bub.classList.remove('thinking');
+    bub.innerHTML = '';
+    bub.textContent = text;
+    s.thinking = null;
+    _stopRunTimer(s);
+    if (s.id === _activeSessionId) _scrollBottom(s);
+  }
+}
+
+function _scrollBottom(s) {
+  s.msgsEl.scrollTop = s.msgsEl.scrollHeight;
+}
+
+// ── Trace panel (shared, bound to active session) ─────────────
+function _addTraceEntry(s, tagType, label, body) {
+  // Store in session
+  if (!s._traceHtml) s._traceHtml = '';
+  const entryHtml = `
+    <div class="trace-entry open">
+      <div class="trace-entry-header" onclick="this.parentElement.classList.toggle('open')">
+        <span class="trace-tag tag-${tagType}">${tagType.toUpperCase()}</span>
+        <span style="color:var(--text-1);font-size:11px">${label}</span>
+        <span class="trace-entry-arrow">▶</span>
+      </div>
+      <div class="trace-entry-body">${escHtml(body)}</div>
+    </div>`;
+  s._traceHtml = (s._traceHtml || '') + entryHtml;
+  s.traceCount++;
+
+  // Only update live DOM if this session is active
+  if (s.id !== _activeSessionId) return;
+  const container = document.getElementById('trace-entries');
+  document.getElementById('trace-empty')?.remove();
+  const entry = document.createElement('div');
+  entry.className = 'trace-entry open';
+  entry.innerHTML = `
+    <div class="trace-entry-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="trace-tag tag-${tagType}">${tagType.toUpperCase()}</span>
+      <span style="color:var(--text-1);font-size:11px">${label}</span>
+      <span class="trace-entry-arrow">▶</span>
+    </div>
+    <div class="trace-entry-body">${escHtml(body)}</div>
+  `;
+  container.appendChild(entry);
+
+  const all = container.querySelectorAll('.trace-entry');
+  if (all.length > 8) all[0].classList.remove('open');
+}
+
+// ── Trace panel collapse ──────────────────────────────────────
+const _TRACE_COLLAPSED_KEY = 'eam-trace-collapsed';
+let _traceCollapsed = localStorage.getItem(_TRACE_COLLAPSED_KEY) === '1';
+
+function _applyTraceCollapsed() {
+  const body  = document.getElementById('trace-panel-body');
+  const icon  = document.getElementById('trace-collapse-icon');
+  const panel = document.getElementById('trace-panel');
+  if (_traceCollapsed) {
+    body.style.display = 'none';
+    icon.style.transform = 'rotate(-90deg)';
+    panel.style.width = 'auto';
+    panel.style.minWidth = '0';
+  } else {
+    body.style.display = '';
+    icon.style.transform = '';
+    panel.style.width = '';
+    panel.style.minWidth = '';
+  }
+}
+
+function toggleTracePanelBody() {
+  _traceCollapsed = !_traceCollapsed;
+  localStorage.setItem(_TRACE_COLLAPSED_KEY, _traceCollapsed ? '1' : '0');
+  _applyTraceCollapsed();
+}
+_applyTraceCollapsed();
+
+function clearTrace() {
+  const s = _sessions.get(_activeSessionId);
+  if (s) { s._traceHtml = ''; s.traceCount = 0; s.memUpdates = []; s.planSteps = []; }
+  document.getElementById('trace-entries').innerHTML =
+    '<div class="trace-empty" id="trace-empty">Reasoning trace will appear here when the agent runs.</div>';
+  document.getElementById('plan-section').style.display = 'none';
+  document.getElementById('plan-steps').innerHTML = '';
+  document.getElementById('memory-used-section').style.display = 'none';
+  document.getElementById('memory-used-list').innerHTML = '';
+}
+
+// ── Learning panel ────────────────────────────────────────────
+async function _loadLearningPanel() {
+  const el = document.getElementById('learning-panel-body');
+  if (!el) return;
+  el.innerHTML = '<span style="color:var(--text-3)">Loading…</span>';
+  try {
+    const [patsResp, contribResp] = await Promise.all([
+      fetch('/api/learning?action=patterns'),
+      fetch('/api/learning?action=contribute-ready'),
+    ]);
+    const pats    = await patsResp.json();
+    const contrib = await contribResp.json();
+
+    const all     = Array.isArray(pats)    ? pats    : (pats.value    || []);
+    const ready   = Array.isArray(contrib) ? contrib : (contrib.ready || []);
+
+    if (!all.length) {
+      el.innerHTML = '<span style="color:var(--text-3);font-style:italic">No patterns recorded yet.</span>';
+      return;
+    }
+
+    const learned  = all.filter(p => p.learned);
+    const pending  = all.filter(p => !p.learned && p.count >= 2);
+    const total    = all.reduce((n, p) => n + (p.count || 0), 0);
+
+    let html = `<div style="display:flex;gap:10px;margin-bottom:8px;flex-wrap:wrap">`;
+    html += `<span title="Total struggle events across all patterns" style="background:var(--border);border-radius:4px;padding:2px 6px">${total} events</span>`;
+    html += `<span title="Patterns still failing" style="background:#fde8e8;color:#b91c1c;border-radius:4px;padding:2px 6px">${pending.length} failing</span>`;
+    html += `<span title="Learned — injected into every session" style="background:#dcfce7;color:#166534;border-radius:4px;padding:2px 6px">${learned.length} learned</span>`;
+    if (ready.length) {
+      html += `<span title="Ready to share with team via /contribute" style="background:#fef3c7;color:#92400e;border-radius:4px;padding:2px 6px">⬆ ${ready.length} to share</span>`;
+    }
+    html += `</div>`;
+
+    if (pending.length) {
+      html += `<div style="font-weight:600;color:var(--text-2);margin-bottom:4px">Recurring failures</div>`;
+      for (const p of pending.slice(0, 3)) {
+        const skill = p.skill ? `/${p.skill}` : 'agent';
+        html += `<div style="padding:4px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+          <span style="color:#b91c1c;font-size:10px;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_esc(p.example_error||'')}">
+            ${_esc(skill)} — ${_esc((p.error_sig||'').replace(/_/g,' ').slice(0,40))}
+          </span>
+          <span style="color:var(--text-3);font-size:10px">×${p.count}</span>
+        </div>`;
+      }
+    }
+
+    if (learned.length) {
+      html += `<div style="font-weight:600;color:var(--text-2);margin:6px 0 4px">Learned hints</div>`;
+      for (const p of learned.slice(0, 3)) {
+        const skill = p.skill ? `/${p.skill}` : 'agent';
+        html += `<div style="padding:4px 0;border-bottom:1px solid var(--border)">
+          <span style="color:#166534;font-weight:600;font-size:10px">${_esc(skill)}</span>
+          <div style="color:var(--text-2);font-size:10px;margin-top:2px;line-height:1.4">${_esc((p.fix_hint||'').slice(0,120))}</div>
+        </div>`;
+      }
+    }
+
+    if (ready.length) {
+      html += `<div style="margin-top:8px;padding:5px 7px;background:#fef9e7;border-radius:5px;border:1px solid #fde68a;font-size:10px;color:#92400e">
+        ${ready.length} pattern${ready.length>1?'s':''} ready to share with the team.
+        Type <code style="background:#fde68a;border-radius:3px;padding:0 3px">/contribute</code> in the chat to share.
+      </div>`;
+    }
+
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<span style="color:var(--text-3);font-style:italic">No data (struggle-monitor not active)</span>`;
+  }
+}
+
+function _esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Load learning panel on page init
+_loadLearningPanel();
+
+// ── Generate Proposals bridge (increment-impact → generate-test) ──────────
+function _renderGenerateProposals(s, bub, text) {
+  const marker = 'GENERATE_PROPOSALS:';
+  const line = text.split('\n').find(l => l.trimStart().startsWith(marker));
+  if (!line) return;
+
+  let proposals;
+  try {
+    proposals = JSON.parse(line.trimStart().slice(marker.length).trim());
+  } catch { return; }
+  if (!Array.isArray(proposals) || !proposals.length) return;
+
+  const p1 = proposals.filter(p => p.priority === 'P1');
+  const p2 = proposals.filter(p => p.priority === 'P2');
+
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'margin-top:14px;border:1px solid var(--border);border-radius:8px;overflow:hidden';
+
+  const header = document.createElement('div');
+  header.style.cssText = 'background:var(--surface,#f9f9f9);padding:8px 12px;font-size:12px;font-weight:600;color:var(--text-2);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center';
+  header.innerHTML = `<span>Test Proposals — ${proposals.length} total</span><span style="font-weight:400;color:var(--text-3)">${p1.length} P1 · ${p2.length} P2</span>`;
+  wrap.appendChild(header);
+
+  const list = document.createElement('div');
+  list.style.cssText = 'padding:6px 0';
+
+  const renderGroup = (items, label, dotColor) => {
+    if (!items.length) return;
+    const grpLabel = document.createElement('div');
+    grpLabel.style.cssText = 'padding:4px 12px 2px;font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em';
+    grpLabel.textContent = label;
+    list.appendChild(grpLabel);
+
+    items.forEach(p => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:5px 12px;gap:10px;transition:background .1s';
+      row.onmouseenter = () => row.style.background = 'var(--border)';
+      row.onmouseleave = () => row.style.background = '';
+
+      const left = document.createElement('div');
+      left.style.cssText = 'flex:1;min-width:0';
+      left.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${dotColor};margin-right:6px;flex-shrink:0"></span>`
+        + `<span style="font-size:12px;color:var(--text-1)">${_esc(p.description)}</span>`
+        + (p.object ? `<br><span style="font-size:10px;color:var(--text-3);padding-left:14px">${_esc(p.object)}</span>` : '');
+
+      const btn = document.createElement('button');
+      btn.textContent = 'Generate ▶';
+      btn.style.cssText = 'flex-shrink:0;padding:3px 10px;font-size:11px;border:1px solid var(--border);border-radius:5px;background:var(--surface);cursor:pointer;white-space:nowrap;font-family:inherit';
+      btn.onclick = () => {
+        if (_activeSessionId !== s.id) _switchSession(s.id);
+        const prompt = `/generate-test ${p.description}${p.object ? ' for ' + p.object : ''}`;
+        document.getElementById('agent-input').value = prompt;
+        document.getElementById('agent-input').dispatchEvent(new Event('input'));
+        document.getElementById('agent-input').focus();
+      };
+
+      row.appendChild(left);
+      row.appendChild(btn);
+      list.appendChild(row);
+    });
+  };
+
+  renderGroup(p1, 'P1 — Must test', '#ef4444');
+  renderGroup(p2, 'P2 — Should test', '#f59e0b');
+  wrap.appendChild(list);
+  bub.appendChild(wrap);
+}
+
+
+function renderPlan(steps) {
+  const sec = document.getElementById('plan-section');
+  const ol  = document.getElementById('plan-steps');
+  ol.innerHTML = '';
+  steps.forEach((step, i) => {
+    const li = document.createElement('li');
+    li.className = 'plan-step';
+    li.id = `plan-step-${i}`;
+    li.innerHTML = `<span class="step-indicator"></span>${step.description || step.skill || step}`;
+    ol.appendChild(li);
+  });
+  sec.style.display = steps.length ? '' : 'none';
+  document.getElementById('trace-entries').innerHTML =
+    '<div class="trace-empty" id="trace-empty">Reasoning trace will appear here when the agent runs.</div>';
+}
+
+function advancePlanStep(idx) {
+  if (idx == null) return;
+  document.querySelectorAll('.plan-step').forEach((el, i) => {
+    el.className = 'plan-step' + (i < idx ? ' done' : i === idx ? ' active' : '');
+  });
+}
+function completePlanStep(idx) {
+  if (idx == null) return;
+  const el = document.getElementById(`plan-step-${idx}`);
+  if (el) el.className = 'plan-step done';
+}
+
+// ── Memory chip ───────────────────────────────────────────────
+function showMemoryChip(evt) {
+  const chip  = document.getElementById('mem-chip');
+  const obs   = evt.obs_count  || 0;
+  const pref  = evt.pref_count || 0;
+  const parts = [];
+  if (obs  > 0) parts.push(`${obs} obs`);
+  if (pref > 0) parts.push(`${pref} prefs`);
+  document.getElementById('mem-chip-text').textContent =
+    parts.length ? `Memory: ${parts.join(', ')}` : 'Memory loaded';
+  chip.style.display = '';
+}
+
+function _renderMemoryUsedForSession(s) {
+  if (!s.memUpdates.length) return;
+  const sec  = document.getElementById('memory-used-section');
+  const list = document.getElementById('memory-used-list');
+  list.innerHTML = '';
+  s.memUpdates.slice(-5).forEach(u => {
+    const item = document.createElement('div');
+    item.className = 'memory-used-item';
+    item.textContent = u.description || u.content || JSON.stringify(u);
+    list.appendChild(item);
+  });
+  sec.style.display = '';
+}
+
+// ── Security badge ────────────────────────────────────────────
+function setSecurity(blocked, reason) {
+  const badge = document.getElementById('sec-badge');
+  badge.classList.toggle('blocked', !!blocked);
+  document.getElementById('sec-icon').textContent = blocked ? '🚨' : '🔒';
+  document.getElementById('sec-text').textContent  = blocked ? `Blocked: ${reason}` : 'Secure';
+}
+
+// ── Defect cards ──────────────────────────────────────────────
+function showDefectCard(draft) {
+  const area = document.getElementById('defect-cards');
+  area.style.display = '';
+  const card = document.createElement('div');
+  card.className = 'defect-card';
+  card.innerHTML = `
+    <div class="defect-card-title">🐛 Defect candidate — ${draft.test_id || 'FAIL detected'}</div>
+    <div class="defect-card-body">${escHtml(draft.summary || draft.description || 'Failure detected in test execution.')}</div>
+    <div class="defect-card-actions">
+      <button class="defect-raise-btn" onclick="raiseDefect(this, ${JSON.stringify(JSON.stringify(draft))})">Raise defect</button>
+      <button class="defect-dismiss-btn" onclick="this.closest('.defect-card').remove(); if(!document.querySelector('.defect-card')) document.getElementById('defect-cards').style.display='none'">Dismiss</button>
+    </div>
+  `;
+  area.appendChild(card);
+}
+
+async function raiseDefect(btn, draftJson) {
+  btn.disabled = true;
+  btn.textContent = 'Raising…';
+  try {
+    const draft = JSON.parse(draftJson);
+    const msg   = `/raise-defect ${draft.test_id || ''} "${draft.summary || 'FAIL step detected'}"`;
+    _ta.value   = msg;
+    await submitMessage();
+  } catch(e) {
+    btn.textContent = 'Error';
+  }
+}
+
+// ── Duplicate detection ───────────────────────────────────────
+function _normalise(s) {
+  return s.toLowerCase().replace(/[^\w\s]/g, '').replace(/\s+/g, ' ').trim();
+}
+function _isSimilarEnough(a, b) {
+  const na = _normalise(a);
+  const nb = _normalise(b);
+  if (na === nb) return true;
+  // Jaccard similarity on word sets — flag if > 85% overlap
+  const wa = new Set(na.split(' ').filter(w => w.length > 2));
+  const wb = new Set(nb.split(' ').filter(w => w.length > 2));
+  if (wa.size === 0 || wb.size === 0) return false;
+  const inter = [...wa].filter(w => wb.has(w)).length;
+  const union = new Set([...wa, ...wb]).size;
+  return inter / union > 0.85;
+}
+function _forceSubmit(msg) {
+  _ta.value = msg;
+  _ta.dispatchEvent(new Event('input'));
+  submitMessage();
+}
+
+// ── Utility ───────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
+}
+
+// Reset security badge on new message
+document.getElementById('agent-input').addEventListener('input', () => {
+  const s = _sessions.get(_activeSessionId);
+  if (s?.blocked) { setSecurity(false, ''); s.blocked = false; }
+});
+
+// Expose last SSE events for bug reports (active session)
+Object.defineProperty(window, '_lastSseEvents', {
+  get() { return _sessions.get(_activeSessionId)?.lastSseEvents || []; },
+  configurable: true,
+});
+</script>
+{% endblock %}
