@@ -1,0 +1,462 @@
+{% extends "base.html" %}
+
+{% block title %}MCP Health · QE Test Suite{% endblock %}
+
+{% block page_title %}MCP Health{% endblock %}
+
+{% block content %}
+<style>
+/* ── Page ────────────────────────────────────────────────── */
+.mh-page { max-width: 1100px; margin: 0 auto; padding: 0 4px; }
+
+/* ── Summary bar ─────────────────────────────────────────── */
+.mh-summary {
+  display: flex; gap: 14px; align-items: center;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 14px 20px; margin-bottom: 20px; flex-wrap: wrap;
+}
+.mh-summary-stat { display: flex; flex-direction: column; align-items: center; min-width: 70px; }
+.mh-summary-stat .val { font-size: 28px; font-weight: 700; line-height: 1; }
+.mh-summary-stat .lbl { font-size: 11px; color: var(--text-3); margin-top: 2px; text-transform: uppercase; letter-spacing: .05em; }
+.mh-summary-divider { width: 1px; height: 44px; background: var(--border); }
+.mh-overall-badge {
+  margin-left: auto; padding: 6px 16px; border-radius: 20px;
+  font-size: 13px; font-weight: 600; letter-spacing: .04em;
+}
+.mh-overall-badge.HEALTHY  { background: #e8f5e9; color: #2e7d32; border: 1px solid #a5d6a7; }
+.mh-overall-badge.PARTIAL  { background: #fff8e1; color: #e65100; border: 1px solid #ffcc02; }
+.mh-overall-badge.DEGRADED { background: #fff3e0; color: #e65100; border: 1px solid #ffb74d; }
+.mh-overall-badge.UNKNOWN  { background: var(--surface-3); color: var(--text-3); border: 1px solid var(--border); }
+[data-theme="dark"] .mh-overall-badge.HEALTHY  { background: #1b5e2066; color: #81c784; border-color: #388e3c; }
+[data-theme="dark"] .mh-overall-badge.PARTIAL  { background: #bf360c33; color: #ffb74d; border-color: #e64a19; }
+[data-theme="dark"] .mh-overall-badge.DEGRADED { background: #bf360c33; color: #ffb74d; border-color: #e64a19; }
+
+/* ── Keepalive info strip ─────────────────────────────────── */
+.mh-keepalive-strip {
+  font-size: 12px; color: var(--text-3);
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 14px; margin-bottom: 14px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.mh-keepalive-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: #4caf50;
+  box-shadow: 0 0 5px #4caf5099; flex-shrink: 0;
+}
+.mh-retrying-count { color: #e65100; font-weight: 500; }
+
+/* ── Toolbar ─────────────────────────────────────────────── */
+.mh-toolbar {
+  display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap;
+}
+.mh-toolbar-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.mh-refresh-info { font-size: 12px; color: var(--text-3); }
+.mh-btn {
+  padding: 7px 16px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-1); font-size: 13px; font-weight: 500;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background .15s;
+}
+.mh-btn:hover { background: var(--surface-3); }
+.mh-btn.primary { background: var(--primary-blue); color: #fff; border-color: var(--primary-blue); }
+.mh-btn.primary:hover { filter: brightness(1.15); }
+.mh-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── Table ───────────────────────────────────────────────── */
+.mh-table-wrap {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 10px; overflow: hidden;
+}
+.mh-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mh-table th {
+  padding: 10px 14px; text-align: left; font-weight: 600; font-size: 11px;
+  text-transform: uppercase; letter-spacing: .05em; color: var(--text-3);
+  background: var(--surface-3); border-bottom: 1px solid var(--border);
+}
+.mh-table td { padding: 12px 14px; border-bottom: 1px solid var(--border-light, var(--border)); vertical-align: middle; }
+.mh-table tr:last-child td { border-bottom: none; }
+.mh-table tr:hover td { background: var(--surface-3); }
+
+/* ── Status badge ────────────────────────────────────────── */
+.mh-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600;
+}
+.mh-badge.HEALTHY  { background: #e8f5e9; color: #2e7d32; }
+.mh-badge.DEGRADED { background: #fff3e0; color: #e65100; }
+.mh-badge.OPEN     { background: #ffebee; color: #c62828; }
+.mh-badge.UNKNOWN  { background: var(--surface-3); color: var(--text-3); }
+.mh-badge.RETRYING { background: #fff3e0; color: #e65100; }
+[data-theme="dark"] .mh-badge.HEALTHY  { background: #1b5e2055; color: #81c784; }
+[data-theme="dark"] .mh-badge.DEGRADED { background: #e6510033; color: #ffb74d; }
+[data-theme="dark"] .mh-badge.OPEN     { background: #c6282833; color: #ef9a9a; }
+[data-theme="dark"] .mh-badge.RETRYING { background: #e6510033; color: #ffb74d; }
+
+.mh-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.mh-dot.HEALTHY  { background: #4caf50; box-shadow: 0 0 5px #4caf5099; }
+.mh-dot.DEGRADED { background: #ff9800; }
+.mh-dot.OPEN     { background: #f44336; }
+.mh-dot.UNKNOWN  { background: var(--text-4, var(--text-3)); }
+.mh-dot.RETRYING { background: #ff9800; }
+
+/* ── Registered pill ─────────────────────────────────────── */
+.mh-pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 500; }
+.mh-pill.yes { background: #e3f2fd; color: #1565c0; }
+.mh-pill.no  { background: var(--surface-3); color: var(--text-3); }
+[data-theme="dark"] .mh-pill.yes { background: #1565c033; color: #90caf9; }
+
+/* ── Latency ─────────────────────────────────────────────── */
+.mh-latency { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mh-latency.fast { color: #2e7d32; }
+.mh-latency.med  { color: #e65100; }
+.mh-latency.slow { color: #c62828; }
+
+/* ── Error ───────────────────────────────────────────────── */
+.mh-error { font-size: 11px; color: var(--text-3); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
+
+/* ── Action btns ─────────────────────────────────────────── */
+.mh-action-cell { display: flex; gap: 6px; align-items: center; }
+.mh-retry-btn {
+  padding: 4px 12px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  border: 1px solid var(--border); background: var(--surface-3); color: var(--text-2);
+  cursor: pointer; transition: all .15s; white-space: nowrap;
+}
+.mh-retry-btn:hover { background: var(--primary-blue); color: #fff; border-color: var(--primary-blue); }
+.mh-retry-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ── Spinner ─────────────────────────────────────────────── */
+@keyframes spin { to { transform: rotate(360deg); } }
+.mh-spin {
+  display: inline-block; width: 12px; height: 12px;
+  border: 2px solid var(--border); border-top-color: var(--primary-blue);
+  border-radius: 50%; animation: spin .7s linear infinite; vertical-align: middle;
+}
+
+/* ── Progress ────────────────────────────────────────────── */
+.mh-progress {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 18px; margin-bottom: 16px; display: none;
+}
+.mh-progress.visible { display: block; }
+.mh-progress-bar-wrap { width: 100%; background: var(--surface-3); border-radius: 4px; height: 6px; margin-top: 8px; overflow: hidden; }
+.mh-progress-bar { height: 6px; background: var(--primary-blue); border-radius: 4px; transition: width .3s; }
+.mh-progress-label { font-size: 12px; color: var(--text-2); }
+</style>
+
+<div class="mh-page">
+
+  <!-- Summary -->
+  <div class="mh-summary" id="mh-summary">
+    <div class="mh-summary-stat">
+      <span class="val" id="mh-total">—</span>
+      <span class="lbl">Configured</span>
+    </div>
+    <div class="mh-summary-divider"></div>
+    <div class="mh-summary-stat">
+      <span class="val" style="color:#2e7d32" id="mh-healthy">—</span>
+      <span class="lbl">Healthy</span>
+    </div>
+    <div class="mh-summary-stat">
+      <span class="val" style="color:#e65100" id="mh-degraded">—</span>
+      <span class="lbl">Degraded</span>
+    </div>
+    <div class="mh-summary-stat">
+      <span class="val" style="color:#c62828" id="mh-open">—</span>
+      <span class="lbl">Open CB</span>
+    </div>
+    <div class="mh-summary-stat">
+      <span class="val" style="color:var(--text-3)" id="mh-unknown">—</span>
+      <span class="lbl">Unknown</span>
+    </div>
+    <div class="mh-overall-badge UNKNOWN" id="mh-overall">UNKNOWN</div>
+  </div>
+
+  <!-- Keepalive strip -->
+  <div class="mh-keepalive-strip" id="mh-keepalive-strip">
+    <span class="mh-keepalive-dot"></span>
+    <span>Background keepalive: auto-pings all servers every <strong id="mh-kl-interval">4 min</strong></span>
+    <span style="color:var(--border)">·</span>
+    <span id="mh-retrying-info" style="display:none" class="mh-retrying-count"></span>
+    <span id="mh-last-updated" style="margin-left:auto">Loading…</span>
+  </div>
+
+  <!-- Probe progress -->
+  <div class="mh-progress" id="mh-progress">
+    <div class="mh-progress-label" id="mh-progress-label">Probing servers…</div>
+    <div class="mh-progress-bar-wrap">
+      <div class="mh-progress-bar" id="mh-progress-bar" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- Toolbar -->
+  <div class="mh-toolbar">
+    <button class="mh-btn primary" id="mh-probe-all-btn" onclick="mhProbeAll()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      Test all now
+    </button>
+    <button class="mh-btn" onclick="mhRefresh(false)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      Refresh status
+    </button>
+    <div class="mh-toolbar-right">
+      <span class="mh-refresh-info">UI polls every <strong>30s</strong> when servers are retrying</span>
+    </div>
+  </div>
+
+  <!-- Table -->
+  <div class="mh-table-wrap">
+    <table class="mh-table">
+      <thead>
+        <tr>
+          <th>Server</th>
+          <th>Status</th>
+          <th>Registered</th>
+          <th>Latency</th>
+          <th>Last checked</th>
+          <th>Error / Notes</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="mh-tbody">
+        <tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-3)">
+          <span class="mh-spin"></span>&nbsp; Loading…
+        </td></tr>
+      </tbody>
+    </table>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let _mhData     = null;
+let _mhProbing  = false;
+let _mhPollTimer = null;
+const MH_FAST_POLL_MS = 30 * 1000;
+const MH_SLOW_POLL_MS = 60 * 1000;
+
+// ── Fetch & render ─────────────────────────────────────────
+async function mhRefresh(probe = false) {
+  try {
+    const r = await fetch('/api/mcp/health' + (probe ? '?probe=true' : ''));
+    if (!r.ok) return;
+    _mhData = await r.json();
+    mhRender(_mhData);
+  } catch(e) {
+    document.getElementById('mh-last-updated').textContent = 'Error: ' + e.message;
+  }
+}
+
+function mhRender(d) {
+  document.getElementById('mh-total').textContent    = d.total   ?? '—';
+  document.getElementById('mh-healthy').textContent  = d.healthy ?? '—';
+  document.getElementById('mh-degraded').textContent = (d.degraded ?? 0) + (d.open ?? 0);
+  document.getElementById('mh-open').textContent     = d.open    ?? '—';
+  document.getElementById('mh-unknown').textContent  = d.unknown ?? '—';
+
+  const ob = document.getElementById('mh-overall');
+  ob.textContent = d.overall;
+  ob.className = 'mh-overall-badge ' + d.overall;
+
+  const klSecs = d.keepalive_interval || 240;
+  document.getElementById('mh-kl-interval').textContent = klSecs >= 60 ? Math.round(klSecs/60) + ' min' : klSecs + 's';
+
+  const retryingEl = document.getElementById('mh-retrying-info');
+  if (d.retrying > 0) {
+    retryingEl.style.display = '';
+    retryingEl.textContent = '⟳ ' + d.retrying + ' server' + (d.retrying > 1 ? 's' : '') + ' auto-retrying…';
+  } else {
+    retryingEl.style.display = 'none';
+  }
+
+  const ts = d.ts ? new Date(d.ts * 1000) : null;
+  document.getElementById('mh-last-updated').textContent =
+    ts ? 'Updated ' + ts.toLocaleTimeString() : '—';
+
+  const tbody = document.getElementById('mh-tbody');
+  if (!d.servers || !d.servers.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-3)">No servers configured in .mcp.json</td></tr>';
+    return;
+  }
+  tbody.innerHTML = d.servers.map(s => mhRow(s)).join('');
+
+  mhReschedulePoll(d.retrying > 0 ? MH_FAST_POLL_MS : MH_SLOW_POLL_MS);
+}
+
+function mhRow(s) {
+  const isRetrying = s.retrying;
+  const state = isRetrying ? 'RETRYING' : (s.state || 'UNKNOWN');
+
+  const stateLabels = {
+    HEALTHY:  '✓ Healthy',
+    DEGRADED: '⚠ Degraded',
+    OPEN:     '✕ Circuit Open',
+    UNKNOWN:  '? Unknown',
+    RETRYING: `⟳ Retry ${s.retry_attempt || 0}/3`,
+  };
+
+  let latTxt = '—', latClass = '';
+  if (s.latency_ms != null) {
+    const secs = s.latency_ms / 1000;
+    latTxt = secs < 10 ? secs.toFixed(1) + 's' : Math.round(secs) + 's';
+    if (s.latency_ms < 3000)       latClass = 'fast';
+    else if (s.latency_ms < 10000) latClass = 'med';
+    else                           latClass = 'slow';
+  }
+
+  let ageTxt = 'never';
+  if (s.last_probe) {
+    const secs = Math.floor(Date.now() / 1000 - s.last_probe);
+    if (secs < 5)           ageTxt = 'just now';
+    else if (secs < 60)     ageTxt = secs + 's ago';
+    else if (secs < 3600)   ageTxt = Math.floor(secs/60) + 'm ago';
+    else                    ageTxt = Math.floor(secs/3600) + 'h ago';
+  } else if (s.age_s != null) {
+    const secs = s.age_s;
+    if (secs < 5)           ageTxt = 'just now';
+    else if (secs < 60)     ageTxt = secs + 's ago';
+    else if (secs < 3600)   ageTxt = Math.floor(secs/60) + 'm ago';
+    else                    ageTxt = Math.floor(secs/3600) + 'h ago';
+  }
+
+  const errHtml = s.error
+    ? `<span class="mh-error" title="${s.error.replace(/"/g,'&quot;')}">${s.error.replace(/</g,'&lt;')}</span>`
+    : `<span style="color:var(--text-4,var(--text-3));font-size:11px">—</span>`;
+
+  const backoffs = [30, 60, 120];
+  const nextDelay = backoffs[s.retry_attempt || 0] || 120;
+  const retryHint = isRetrying
+    ? `<span style="font-size:10px;color:var(--text-3)">next in ~${nextDelay}s</span>`
+    : '';
+
+  const retryDisabled = isRetrying ? 'disabled' : '';
+  const retryLabel    = isRetrying ? `<span class="mh-spin"></span>` : 'Retry now';
+
+  return `
+  <tr id="mhrow-${s.name}">
+    <td><strong style="font-size:13px">${s.name}</strong></td>
+    <td>
+      <span class="mh-badge ${state}">
+        <span class="mh-dot ${state}"></span>
+        ${stateLabels[state] || state}
+      </span>
+      ${retryHint}
+    </td>
+    <td><span class="mh-pill ${s.registered ? 'yes' : 'no'}">${s.registered ? 'Registered' : 'Not registered'}</span></td>
+    <td><span class="mh-latency ${latClass}">${latTxt}</span></td>
+    <td><span style="font-size:11px;color:var(--text-3)">${ageTxt}</span></td>
+    <td>${errHtml}</td>
+    <td class="mh-action-cell">
+      <button class="mh-retry-btn" id="mh-retry-${s.name}"
+        onclick="mhRetry('${s.name}')" ${retryDisabled}>${retryLabel}</button>
+    </td>
+  </tr>`;
+}
+
+// ── Probe all ──────────────────────────────────────────────
+async function mhProbeAll() {
+  if (_mhProbing) return;
+  _mhProbing = true;
+
+  const btn = document.getElementById('mh-probe-all-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="mh-spin"></span> Probing…';
+
+  const progress  = document.getElementById('mh-progress');
+  const progLabel = document.getElementById('mh-progress-label');
+  const progBar   = document.getElementById('mh-progress-bar');
+  progress.classList.add('visible');
+  progLabel.textContent = 'Probing all servers in parallel…';
+  progBar.style.width = '10%';
+
+  let pct = 10;
+  const ticker = setInterval(() => { pct = Math.min(pct + 2, 90); progBar.style.width = pct + '%'; }, 1000);
+
+  try {
+    const r = await fetch('/api/mcp/health?probe=true');
+    _mhData = await r.json();
+    clearInterval(ticker);
+    progBar.style.width = '100%';
+    progLabel.textContent = '✓ Complete — ' + (_mhData.healthy || 0) + '/' + (_mhData.total || 0) + ' healthy';
+    mhRender(_mhData);
+    setTimeout(() => { progress.classList.remove('visible'); progBar.style.width = '0%'; }, 2500);
+  } catch(e) {
+    clearInterval(ticker);
+    progLabel.textContent = 'Error: ' + e.message;
+  } finally {
+    _mhProbing = false;
+    btn.disabled = false;
+    btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Test all now`;
+  }
+}
+
+// ── Retry single ───────────────────────────────────────────
+async function mhRetry(name) {
+  const btn = document.getElementById('mh-retry-' + name);
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mh-spin"></span>'; }
+
+  try {
+    const r = await fetch('/api/mcp/retry', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({server: name})
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const result = await r.json();
+
+    if (_mhData && _mhData.servers) {
+      const idx = _mhData.servers.findIndex(s => s.name === name);
+      if (idx >= 0) {
+        const live = result.live;
+        Object.assign(_mhData.servers[idx], {
+          state:        live ? 'HEALTHY' : 'DEGRADED',
+          live:         live,
+          latency_ms:   result.latency_ms,
+          error:        result.error,
+          retrying:     false,
+          retry_attempt: 0,
+          last_probe:   Date.now() / 1000,
+        });
+        _recomputeSummary();
+        _mhData.ts = Date.now() / 1000;
+      }
+    }
+    mhRender(_mhData);
+  } catch(e) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Retry now'; }
+  }
+}
+
+function _recomputeSummary() {
+  if (!_mhData) return;
+  const ss = _mhData.servers;
+  _mhData.healthy  = ss.filter(s => s.state === 'HEALTHY').length;
+  _mhData.degraded = ss.filter(s => s.state === 'DEGRADED').length;
+  _mhData.open     = ss.filter(s => s.state === 'OPEN').length;
+  _mhData.unknown  = ss.filter(s => s.state === 'UNKNOWN').length;
+  _mhData.retrying = ss.filter(s => s.retrying).length;
+  const h = _mhData.healthy, t = _mhData.total;
+  const hasIssue = (_mhData.open + _mhData.degraded) > 0;
+  _mhData.overall = hasIssue ? 'DEGRADED' : (_mhData.unknown === t ? 'UNKNOWN' : h === t ? 'HEALTHY' : 'PARTIAL');
+}
+
+// ── Auto-poll scheduler ────────────────────────────────────
+function mhReschedulePoll(ms) {
+  if (_mhPollTimer) clearTimeout(_mhPollTimer);
+  _mhPollTimer = setTimeout(() => { mhRefresh(false); }, ms);
+}
+
+// ── Init ───────────────────────────────────────────────────
+(async function init() {
+  await mhRefresh(false);
+  setTimeout(async () => {
+    if (!_mhData || !_mhData.servers) return;
+    const down = _mhData.servers.filter(s =>
+      s.configured && (s.state === 'UNKNOWN' || s.state === 'DEGRADED' || s.state === 'OPEN') && !s.retrying
+    );
+    if (down.length) {
+      await fetch('/api/mcp/health?probe=true');
+      await mhRefresh(false);
+    }
+  }, 8000);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}Skills — QE Test Suite{% endblock %}
+{% block page_title %}Skills{% endblock %}
+
+{% block content %}
+
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+  <p style="margin:0;color:var(--text-2);font-size:13px">
+    Run any skill directly — output streams in real time.
+    Or <a href="/chat" style="color:var(--primary-blue)">open Chat</a> to type naturally.
+  </p>
+  <div style="display:flex;gap:6px;align-items:center">
+    <span id="skill-count" style="font-size:12px;color:var(--text-3)"></span>
+  </div>
+</div>
+
+<!-- Output panel (hidden until run) -->
+<div id="output-panel" class="skill-output-panel" style="display:none;margin-bottom:16px">
+  <div class="skill-output-header">
+    <span class="term-dot term-dot-red"   onclick="closeOutput()" style="cursor:pointer"></span>
+    <span class="term-dot term-dot-yellow"></span>
+    <span class="term-dot term-dot-green"></span>
+    <span class="skill-output-title" id="output-title">—</span>
+    <button class="skill-output-close" onclick="closeOutput()">✕</button>
+  </div>
+  <pre id="skill-output" class="skill-output"></pre>
+</div>
+
+<!-- Command palette -->
+<div class="skill-palette">
+  <div class="skill-palette-search">
+    <span class="search-icon">🔍</span>
+    <input type="text" id="skill-search"
+           placeholder="Search skills… (e.g. generate, coverage, standup)"
+           oninput="filterSkills(this.value)"
+           autofocus>
+  </div>
+
+  {% for category, skill_names in categories.items() %}
+  <div class="skill-category" id="cat-{{ loop.index }}">
+    <div class="skill-category-header" onclick="toggleCategory({{ loop.index }})">
+      <span>{{ category }}</span>
+      <span>
+        <span style="font-size:11px;color:var(--text-3);margin-right:8px" id="cat-count-{{ loop.index }}"></span>
+        <span class="chevron">▾</span>
+      </span>
+    </div>
+    <div class="skill-category-body" id="cat-body-{{ loop.index }}">
+      {% for name in skill_names %}
+      {% set s = skills_by_name.get(name) %}
+      {% if s %}
+      <div class="skill-row" data-name="{{ name }}" data-cat="{{ category }}">
+        <span class="skill-name">/{{ name }}</span>
+        <span class="skill-desc">{{ (s.description or '')[:80] }}{% if (s.description or '')|length > 80 %}…{% endif %}</span>
+        <input type="text" id="args-{{ name }}"
+               placeholder="{{ hints.get(name, '') or 'args (optional)' }}"
+               onkeydown="if(event.key==='Enter') runSkill('{{ name }}')"
+               style="width:200px">
+        <button class="skill-run-btn" onclick="runSkill('{{ name }}')">▶ Run</button>
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+
+</div>
+
+<script>
+let activeSource = null;
+
+// ── Run skill ──────────────────────────────────────────────────
+function runSkill(skill) {
+  const argsEl = document.getElementById('args-' + skill);
+  const args = argsEl ? argsEl.value.trim() : '';
+  const output = document.getElementById('skill-output');
+  const panel  = document.getElementById('output-panel');
+  const title  = document.getElementById('output-title');
+
+  output.textContent = 'Starting /' + skill + '…\n';
+  panel.style.display = 'block';
+  title.textContent = '/' + skill + (args ? ' ' + args : '');
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  if (activeSource) { activeSource.close(); activeSource = null; }
+
+  const url = '/api/skill/run?skill=' + encodeURIComponent(skill) + '&args=' + encodeURIComponent(args);
+  const es = new EventSource(url);
+  activeSource = es;
+
+  es.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'text') {
+      output.textContent += msg.text;
+      output.scrollTop = output.scrollHeight;
+    } else if (msg.type === 'done') {
+      es.close(); activeSource = null;
+      output.textContent += '\n[Done — exit ' + msg.exit_code + ']';
+    } else if (msg.type === 'error') {
+      es.close(); activeSource = null;
+      output.textContent += '\n[Error: ' + msg.message + ']';
+    }
+  };
+  es.onerror = () => { es.close(); activeSource = null; };
+}
+
+function closeOutput() {
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  document.getElementById('output-panel').style.display = 'none';
+}
+
+// ── Filter ─────────────────────────────────────────────────────
+function filterSkills(q) {
+  q = q.toLowerCase().trim();
+  let total = 0;
+  document.querySelectorAll('.skill-category').forEach(cat => {
+    const catId = cat.id.replace('cat-', '');
+    let visInCat = 0;
+    cat.querySelectorAll('.skill-row').forEach(row => {
+      const name = row.dataset.name || '';
+      const show = !q || name.includes(q) || (row.querySelector('.skill-desc') || {}).textContent.toLowerCase().includes(q);
+      row.classList.toggle('hidden', !show);
+      if (show) visInCat++;
+    });
+    const countEl = document.getElementById('cat-count-' + catId);
+    if (countEl) countEl.textContent = visInCat > 0 ? visInCat + ' skill' + (visInCat !== 1 ? 's' : '') : '';
+    const body = document.getElementById('cat-body-' + catId);
+    const header = cat.querySelector('.skill-category-header');
+    if (q && visInCat === 0) {
+      cat.style.display = 'none';
+    } else {
+      cat.style.display = '';
+      if (q && body) { body.style.display = 'block'; header.classList.remove('collapsed'); }
+    }
+    total += visInCat;
+  });
+  document.getElementById('skill-count').textContent = total + ' skill' + (total !== 1 ? 's' : '') + (q ? ' matching' : '');
+}
+
+// ── Collapse category ──────────────────────────────────────────
+function toggleCategory(n) {
+  const body   = document.getElementById('cat-body-' + n);
+  const header = document.querySelector('#cat-' + n + ' .skill-category-header');
+  const collapsed = body.style.display === 'none';
+  body.style.display = collapsed ? 'block' : 'none';
+  header.classList.toggle('collapsed', !collapsed);
+}
+
+// ── Init counts ────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  filterSkills('');
+});
+filterSkills('');
+</script>
+{% endblock %}

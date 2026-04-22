@@ -1,0 +1,385 @@
+{% extends "base.html" %}
+{% block title %}Notes — QE Test Suite{% endblock %}
+{% block page_title %}Notes{% endblock %}
+
+{% block content %}
+
+<!-- ── Toolbar ─────────────────────────────────────────────────────── -->
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
+  <input type="search" id="notes-search" placeholder="Search notes…"
+         oninput="renderNotes()"
+         style="flex:1;min-width:180px;background:var(--surface);border:1px solid var(--border);
+                border-radius:var(--r-sm);color:var(--text);font-size:13px;padding:8px 10px;outline:none">
+  <button class="btn btn-primary" onclick="openNoteModal()">+ New Note</button>
+</div>
+
+<!-- Filter tabs -->
+<div style="display:flex;gap:8px;margin-bottom:16px;align-items:center">
+  <button class="ntab active" data-filter="open"  onclick="setFilter('open')">Open</button>
+  <button class="ntab"        data-filter="all"   onclick="setFilter('all')">All</button>
+  <button class="ntab"        data-filter="done"  onclick="setFilter('done')">Done</button>
+  <span style="margin-left:auto;font-size:12px;color:var(--text-3)" id="notes-count"></span>
+</div>
+
+<!-- Notes grid -->
+<div class="notes-grid" id="notes-grid"></div>
+<div id="notes-empty" style="display:none;text-align:center;padding:60px 20px;color:var(--text-3)">
+  <div style="font-size:40px;margin-bottom:12px">📝</div>
+  <div style="font-size:16px;font-weight:600;margin-bottom:6px">No notes yet</div>
+  <div style="font-size:13px">Click <strong>+ New Note</strong> to add one, or use <code>/quick-note</code> in the terminal.</div>
+</div>
+
+<!-- ── Add / Edit Modal ────────────────────────────────────────────── -->
+<div id="note-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;
+     align-items:center;justify-content:center;padding:20px;box-sizing:border-box"
+     onclick="if(event.target===this)closeNoteModal()">
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;
+              width:min(640px,100%);max-height:90vh;display:flex;flex-direction:column;
+              box-shadow:0 24px 64px rgba(0,0,0,.4)">
+
+    <!-- Modal header -->
+    <div style="display:flex;align-items:center;justify-content:space-between;
+                padding:18px 20px 14px;border-bottom:1px solid var(--border)">
+      <div style="font-size:15px;font-weight:700;color:var(--text-1)" id="note-modal-title">New Note</div>
+      <button onclick="closeNoteModal()"
+              style="background:none;border:none;cursor:pointer;color:var(--text-3);font-size:20px;
+                     line-height:1;padding:0 4px">✕</button>
+    </div>
+
+    <!-- Rich text toolbar -->
+    <div id="rte-toolbar" style="display:flex;gap:4px;padding:10px 16px 8px;border-bottom:1px solid var(--border);
+         flex-wrap:wrap;background:var(--surface-2,var(--bg))">
+      <button class="rte-btn" title="Bold (Ctrl+B)"         onclick="rteCmd('bold')"><b>B</b></button>
+      <button class="rte-btn" title="Italic (Ctrl+I)"       onclick="rteCmd('italic')"><i>I</i></button>
+      <button class="rte-btn" title="Underline (Ctrl+U)"    onclick="rteCmd('underline')"><u>U</u></button>
+      <button class="rte-btn" title="Strikethrough"         onclick="rteCmd('strikeThrough')"><s>S</s></button>
+      <span style="width:1px;background:var(--border);margin:2px 4px;align-self:stretch"></span>
+      <button class="rte-btn" title="Heading 2"             onclick="rteCmd('formatBlock','h2')">H2</button>
+      <button class="rte-btn" title="Heading 3"             onclick="rteCmd('formatBlock','h3')">H3</button>
+      <button class="rte-btn" title="Paragraph"             onclick="rteCmd('formatBlock','p')">¶</button>
+      <span style="width:1px;background:var(--border);margin:2px 4px;align-self:stretch"></span>
+      <button class="rte-btn" title="Bullet list"           onclick="rteCmd('insertUnorderedList')">• ≡</button>
+      <button class="rte-btn" title="Numbered list"         onclick="rteCmd('insertOrderedList')">1≡</button>
+      <button class="rte-btn" title="Blockquote"            onclick="rteCmd('formatBlock','blockquote')">"</button>
+      <span style="width:1px;background:var(--border);margin:2px 4px;align-self:stretch"></span>
+      <button class="rte-btn" title="Code block"            onclick="rteInsertCode()"><code style="font-size:11px">&lt;/&gt;</code></button>
+      <button class="rte-btn" title="Horizontal rule"       onclick="rteCmd('insertHorizontalRule')">—</button>
+      <span style="width:1px;background:var(--border);margin:2px 4px;align-self:stretch"></span>
+      <button class="rte-btn" title="Undo (Ctrl+Z)"         onclick="rteCmd('undo')">↩</button>
+      <button class="rte-btn" title="Redo (Ctrl+Y)"         onclick="rteCmd('redo')">↪</button>
+    </div>
+
+    <!-- Editable area -->
+    <div id="rte-editor" contenteditable="true"
+         style="flex:1;overflow-y:auto;padding:16px 20px;min-height:180px;max-height:40vh;
+                outline:none;font-size:14px;line-height:1.7;color:var(--text-1);
+                caret-color:var(--primary-blue)"
+         data-placeholder="Start typing your note…"
+         onkeydown="rteKeydown(event)"></div>
+
+    <!-- Meta row: due date -->
+    <div style="display:flex;align-items:center;gap:12px;padding:12px 20px;
+                border-top:1px solid var(--border);background:var(--surface-2,var(--bg))">
+      <label style="font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap">Due date</label>
+      <input type="date" id="note-due-input"
+             style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);
+                    color:var(--text);font-size:13px;padding:6px 10px;outline:none;
+                    font-family:inherit;flex:1;max-width:180px">
+      <div id="note-char-count" style="margin-left:auto;font-size:11px;color:var(--text-3)"></div>
+    </div>
+
+    <!-- Footer -->
+    <div style="display:flex;gap:10px;justify-content:flex-end;
+                padding:12px 20px;border-top:1px solid var(--border)">
+      <button onclick="closeNoteModal()"
+              style="padding:8px 18px;background:var(--surface-2,var(--bg));color:var(--text-1);
+                     border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px">
+        Cancel
+      </button>
+      <button id="note-save-btn" onclick="saveNote()"
+              style="padding:8px 20px;background:var(--primary-blue,#0070F2);color:#fff;
+                     border:none;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px">
+        Save Note
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+/* ── Filter tabs ──────────────────────────────────────────────────── */
+.ntab {
+  padding:6px 16px;border:1px solid var(--border);border-radius:20px;
+  background:none;cursor:pointer;font-size:13px;color:var(--text-2);
+  font-family:inherit;transition:background .15s,color .15s;
+}
+.ntab.active { background:var(--primary-blue,#0070F2);color:#fff;border-color:var(--primary-blue,#0070F2); }
+.ntab:not(.active):hover { background:var(--surface-2); }
+
+/* ── Notes grid ───────────────────────────────────────────────────── */
+.notes-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px; }
+
+.note-card {
+  background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  padding:14px;display:flex;flex-direction:column;gap:8px;
+  transition:box-shadow .15s,border-color .15s;cursor:default;
+}
+.note-card:hover { box-shadow:0 4px 16px rgba(0,0,0,.12);border-color:var(--border-strong,#555); }
+.note-card.done  { opacity:.55; }
+
+.note-card-header {
+  display:flex;align-items:flex-start;gap:8px;
+}
+.note-checkbox {
+  flex-shrink:0;width:18px;height:18px;border:2px solid var(--border-strong,#888);
+  border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  font-size:11px;transition:background .15s,border-color .15s;margin-top:1px;
+}
+.note-checkbox.checked { background:var(--primary-blue,#0070F2);border-color:var(--primary-blue,#0070F2);color:#fff; }
+
+.note-body {
+  font-size:13px;line-height:1.6;color:var(--text-1);word-break:break-word;
+  max-height:200px;overflow:hidden;position:relative;
+}
+.note-body.truncated::after {
+  content:'';position:absolute;bottom:0;left:0;right:0;height:32px;
+  background:linear-gradient(transparent,var(--surface));
+}
+.note-body h2,.note-body h3 { font-size:13px;font-weight:700;margin:.4em 0 .2em; }
+.note-body ul,.note-body ol { padding-left:1.2em;margin:.3em 0; }
+.note-body code { background:var(--surface-2);padding:1px 5px;border-radius:3px;font-size:12px; }
+.note-body pre  { background:var(--surface-2);padding:8px;border-radius:6px;overflow-x:auto;font-size:12px; }
+.note-body blockquote { border-left:3px solid var(--primary-blue,#0070F2);margin:0;padding:.3em .8em;color:var(--text-2); }
+
+.note-meta {
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  font-size:11px;color:var(--text-3);margin-top:2px;
+}
+.note-due { color:var(--warn-orange,#c14300);font-weight:500; }
+.note-due.overdue { color:var(--fail-red,#bb0000); }
+
+.note-actions {
+  display:flex;gap:6px;margin-top:4px;opacity:0;transition:opacity .15s;
+}
+.note-card:hover .note-actions { opacity:1; }
+.note-action-btn {
+  background:none;border:1px solid var(--border);border-radius:6px;
+  cursor:pointer;font-size:11px;color:var(--text-2);padding:3px 9px;
+  font-family:inherit;transition:background .1s;
+}
+.note-action-btn:hover { background:var(--surface-2); }
+.note-action-btn.del:hover { background:#ffebee;color:#c62828;border-color:#ef9a9a; }
+
+/* ── Rich text editor ─────────────────────────────────────────────── */
+.rte-btn {
+  background:none;border:1px solid transparent;border-radius:5px;
+  cursor:pointer;padding:4px 8px;font-size:13px;color:var(--text-2);
+  font-family:inherit;transition:background .1s,border-color .1s;min-width:28px;
+}
+.rte-btn:hover { background:var(--surface);border-color:var(--border); }
+
+#rte-editor:empty:before {
+  content:attr(data-placeholder);color:var(--text-3);pointer-events:none;
+}
+
+/* ── Modal overlay init ───────────────────────────────────────────── */
+#note-modal-overlay.open { display:flex !important; }
+</style>
+
+<script>
+const today = '{{ today }}';
+let _notes = [];
+let _filter = 'open';
+let _editIndex = -1;
+
+// ── Bootstrap: load notes from API ───────────────────────────────────
+async function loadNotes() {
+  try {
+    const r = await fetch('/api/notes');
+    _notes = await r.json();
+  } catch(e) { _notes = []; }
+  renderNotes();
+}
+
+// ── Render ────────────────────────────────────────────────────────────
+function renderNotes() {
+  const grid    = document.getElementById('notes-grid');
+  const empty   = document.getElementById('notes-empty');
+  const count   = document.getElementById('notes-count');
+  const search  = document.getElementById('notes-search').value.toLowerCase().trim();
+
+  const filtered = _notes.filter((n, i) => {
+    n._idx = i;
+    const matchFilter = _filter === 'all' || (_filter === 'done' ? n.done : !n.done);
+    const matchSearch = !search || n.text.toLowerCase().includes(search);
+    return matchFilter && matchSearch;
+  });
+
+  count.textContent = filtered.length + ' note' + (filtered.length !== 1 ? 's' : '');
+
+  if (!filtered.length) {
+    grid.innerHTML = '';
+    empty.style.display = '';
+    return;
+  }
+  empty.style.display = 'none';
+
+  grid.innerHTML = filtered.map(n => {
+    const idx     = n._idx;
+    const overdue = n.due && n.due < today && !n.done;
+    const dueCls  = overdue ? 'note-due overdue' : 'note-due';
+    const bodyHtml = n.html || _esc(n.text);
+    return `
+    <div class="note-card${n.done ? ' done' : ''}" data-idx="${idx}">
+      <div class="note-card-header">
+        <div class="note-checkbox${n.done ? ' checked' : ''}" onclick="toggleNote(${idx})" title="${n.done?'Mark open':'Mark done'}">
+          ${n.done ? '✓' : ''}
+        </div>
+        <div class="note-body${bodyHtml.length > 300 ? ' truncated' : ''}">${bodyHtml}</div>
+      </div>
+      <div class="note-meta">
+        ${n.date ? `<span>${n.date}${n.time ? ' ' + n.time : ''}</span>` : ''}
+        ${n.due  ? `<span class="${dueCls}">⏰ ${n.due}</span>` : ''}
+      </div>
+      <div class="note-actions">
+        <button class="note-action-btn" onclick="editNote(${idx})">Edit</button>
+        <button class="note-action-btn del" onclick="deleteNote(${idx})">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Filter tabs ───────────────────────────────────────────────────────
+function setFilter(f) {
+  _filter = f;
+  document.querySelectorAll('.ntab').forEach(b => {
+    b.classList.toggle('active', b.dataset.filter === f);
+  });
+  renderNotes();
+}
+
+// ── Toggle done ───────────────────────────────────────────────────────
+async function toggleNote(idx) {
+  const note = _notes[idx];
+  if (!note) return;
+  try {
+    await fetch(`/api/notes/${idx}`, {
+      method: 'PATCH',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({done: !note.done}),
+    });
+    _notes[idx].done = !note.done;
+    renderNotes();
+  } catch(e) { showToast('Failed to update note', 'error'); }
+}
+
+// ── Delete ────────────────────────────────────────────────────────────
+async function deleteNote(idx) {
+  if (!confirm('Delete this note?')) return;
+  try {
+    await fetch(`/api/notes/${idx}`, { method: 'DELETE' });
+    await loadNotes();
+  } catch(e) { showToast('Failed to delete note', 'error'); }
+}
+
+// ── Modal open / close ────────────────────────────────────────────────
+function openNoteModal(idx = -1) {
+  _editIndex = idx;
+  const titleEl = document.getElementById('note-modal-title');
+  const editor  = document.getElementById('rte-editor');
+  const dueEl   = document.getElementById('note-due-input');
+
+  if (idx >= 0 && _notes[idx]) {
+    titleEl.textContent = 'Edit Note';
+    editor.innerHTML    = _notes[idx].html || _esc(_notes[idx].text);
+    dueEl.value         = _notes[idx].due || '';
+  } else {
+    titleEl.textContent = 'New Note';
+    editor.innerHTML    = '';
+    dueEl.value         = '';
+  }
+
+  document.getElementById('note-modal-overlay').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => editor.focus(), 80);
+}
+
+function closeNoteModal() {
+  document.getElementById('note-modal-overlay').classList.remove('open');
+  document.body.style.overflow = '';
+  _editIndex = -1;
+}
+
+function editNote(idx) { openNoteModal(idx); }
+
+// ── Save ──────────────────────────────────────────────────────────────
+async function saveNote() {
+  const editor  = document.getElementById('rte-editor');
+  const dueEl   = document.getElementById('note-due-input');
+  const btn     = document.getElementById('note-save-btn');
+  const html    = editor.innerHTML.trim();
+  const text    = editor.innerText.trim();
+
+  if (!text) { editor.focus(); return; }
+
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+
+  try {
+    if (_editIndex >= 0) {
+      // In-place edit: delete old + append new (simple approach matching flat file format)
+      await fetch(`/api/notes/${_editIndex}`, { method: 'DELETE' });
+    }
+    await fetch('/api/notes', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ text, html, due: dueEl.value }),
+    });
+    closeNoteModal();
+    await loadNotes();
+    showToast(_editIndex >= 0 ? 'Note updated' : 'Note saved', 'success');
+  } catch(e) {
+    showToast('Failed to save note: ' + e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Save Note';
+  }
+}
+
+// ── Rich text helpers ─────────────────────────────────────────────────
+function rteCmd(cmd, val) {
+  document.getElementById('rte-editor').focus();
+  document.execCommand(cmd, false, val || null);
+}
+
+function rteInsertCode() {
+  const editor = document.getElementById('rte-editor');
+  editor.focus();
+  const sel = window.getSelection();
+  const selected = sel.toString();
+  document.execCommand('insertHTML', false,
+    `<pre><code>${_esc(selected) || 'code here'}</code></pre>`);
+}
+
+function rteKeydown(e) {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); saveNote(); return; }
+  if (e.key === 'Escape') { e.preventDefault(); closeNoteModal(); return; }
+  // Tab → indent
+  if (e.key === 'Tab') { e.preventDefault(); rteCmd('insertHTML', '&nbsp;&nbsp;&nbsp;&nbsp;'); }
+}
+
+function _esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── Keyboard shortcut to open modal ──────────────────────────────────
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'n' &&
+      !document.getElementById('note-modal-overlay').classList.contains('open')) {
+    e.preventDefault(); openNoteModal();
+  }
+  if (e.key === 'Escape') closeNoteModal();
+});
+
+// ── Init ──────────────────────────────────────────────────────────────
+loadNotes();
+</script>
+
+{% endblock %}

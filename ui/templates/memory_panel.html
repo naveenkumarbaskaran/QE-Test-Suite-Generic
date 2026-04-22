@@ -1,0 +1,137 @@
+{# memory_panel.html — Memory browser partial
+   Include in any page:  {% include "memory_panel.html" %}
+   Requires /api/memory/{user_id} endpoint.
+#}
+<div class="memory-panel" id="memory-panel">
+
+  <div class="mp-header">
+    <span>🧩 Memory</span>
+    <button class="mp-refresh-btn" onclick="mpLoad()" title="Refresh">↻</button>
+  </div>
+
+  <div class="mp-body" id="mp-body">
+    <div class="mp-loading" id="mp-loading">Loading…</div>
+  </div>
+
+</div>
+
+<style>
+.memory-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.mp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.mp-refresh-btn {
+  background: none; border: none; cursor: pointer;
+  color: var(--text-3); font-size: 15px; padding: 1px 5px; border-radius: 4px;
+}
+.mp-refresh-btn:hover { background: var(--border); }
+.mp-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.mp-loading { font-size: 12px; color: var(--text-3); text-align: center; padding: 12px 0; }
+
+.mp-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--text-3);
+  margin-bottom: 6px;
+}
+.mp-item {
+  font-size: 12px;
+  color: var(--text-1);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  line-height: 1.5;
+  margin-bottom: 4px;
+}
+.mp-item-meta { font-size: 10px; color: var(--text-3); margin-top: 2px; }
+.mp-empty { font-size: 11px; color: var(--text-3); padding: 4px 0; }
+</style>
+
+<script>
+(async function mpInit() {
+  try {
+    const p = await fetch('/api/profile').then(r => r.json());
+    window._mpINumber = p.user_id || '';
+    mpLoad();
+  } catch(e) {
+    document.getElementById('mp-loading').textContent = 'Profile unavailable';
+  }
+})();
+
+async function mpLoad() {
+  const iNum = window._mpINumber;
+  if (!iNum) return;
+  document.getElementById('mp-body').innerHTML = '<div class="mp-loading">Loading…</div>';
+  try {
+    const mem = await fetch(`/api/memory/${iNum}`).then(r => r.json());
+    renderMemory(mem);
+  } catch(e) {
+    document.getElementById('mp-body').innerHTML = '<div class="mp-loading">No memory data yet</div>';
+  }
+}
+
+function renderMemory(mem) {
+  const body = document.getElementById('mp-body');
+  body.innerHTML = '';
+
+  const sections = [
+    { key: 'observations',   label: 'Observations',   field: 'content' },
+    { key: 'preferences',    label: 'Preferences',     field: 'value' },
+    { key: 'patterns',       label: 'Patterns',        field: 'description' },
+    { key: 'team_dynamics',  label: 'Team Dynamics',   field: 'observation' },
+  ];
+
+  let hasAny = false;
+  sections.forEach(({ key, label, field }) => {
+    const items = mem[key] || [];
+    if (!items.length) return;
+    hasAny = true;
+
+    const sec = document.createElement('div');
+    sec.innerHTML = `<div class="mp-section-label">${label}</div>`;
+
+    items.slice(0, 5).forEach(item => {
+      const d = document.createElement('div');
+      d.className = 'mp-item';
+      const main = item[field] || JSON.stringify(item);
+      const meta = item.created_at
+        ? new Date(item.created_at).toLocaleDateString()
+        : item.last_seen ? new Date(item.last_seen).toLocaleDateString() : '';
+      d.innerHTML = `<div>${escHtmlMp(main)}</div>${meta ? `<div class="mp-item-meta">${meta}</div>` : ''}`;
+      sec.appendChild(d);
+    });
+
+    if (items.length > 5) {
+      const more = document.createElement('div');
+      more.className = 'mp-empty';
+      more.textContent = `+${items.length - 5} more`;
+      sec.appendChild(more);
+    }
+
+    body.appendChild(sec);
+  });
+
+  if (!hasAny) {
+    body.innerHTML = '<div class="mp-loading">No memories stored yet — memories are captured automatically during agent runs.</div>';
+  }
+}
+
+function escHtmlMp(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+</script>

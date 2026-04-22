@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}Workspace — QE Test Suite{% endblock %}
+{% block page_title %}Workspace{% endblock %}
+
+{% block content %}
+<div style="max-width:1060px;margin:0 auto">
+
+<!-- ── Breadcrumb + toolbar ── -->
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px">
+  <div style="display:flex;align-items:center;gap:6px;font-size:13px">
+    {% if folder %}
+      <a href="/workspace" style="color:var(--accent);text-decoration:none;font-weight:500">Workspace</a>
+      {% for crumb in breadcrumbs %}
+        <span style="color:var(--text-3)">›</span>
+        {% if not loop.last %}
+          <a href="/workspace?folder={{ crumb.path }}" style="color:var(--accent);text-decoration:none">{{ crumb.label }}</a>
+        {% else %}
+          <span style="color:var(--text-1);font-weight:600">{{ crumb.label }}</span>
+        {% endif %}
+      {% endfor %}
+    {% else %}
+      <span style="color:var(--text-1);font-weight:600">Workspace</span>
+    {% endif %}
+  </div>
+  <div style="display:flex;align-items:center;gap:8px">
+    <span style="font-size:12px;color:var(--text-3)">{{ total_files }} file{{ 's' if total_files != 1 else '' }} · {{ total_size }}</span>
+    <button onclick="document.getElementById('search-input').focus()"
+      style="padding:6px 12px;border-radius:7px;font-size:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);cursor:pointer">
+      🔍 Search
+    </button>
+  </div>
+</div>
+
+<!-- ── Search bar ── -->
+<div style="margin-bottom:16px;position:relative">
+  <input id="search-input" type="search" placeholder="Filter files by name…" oninput="filterFiles(this.value)"
+    style="width:100%;padding:8px 14px 8px 36px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-1);font-size:13px;box-sizing:border-box">
+  <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-3);font-size:14px;pointer-events:none">🔍</span>
+</div>
+
+{% if not folder %}
+<!-- ── ROOT: section cards ── -->
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin-bottom:28px" id="section-cards">
+  {% for sec in sections %}
+  <a href="/workspace?folder={{ sec.folder }}"
+    style="display:flex;flex-direction:column;gap:8px;padding:18px 16px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;cursor:pointer;text-decoration:none;color:var(--text-1);transition:border-color .15s,box-shadow .15s"
+    onmouseover="this.style.borderColor='var(--accent)';this.style.boxShadow='0 2px 12px rgba(0,0,0,.08)'"
+    onmouseout="this.style.borderColor='var(--border)';this.style.boxShadow='none'">
+    <div style="font-size:32px">{{ sec.icon }}</div>
+    <div style="font-weight:600;font-size:14px">{{ sec.name }}</div>
+    <div style="font-size:12px;color:var(--text-2)">{{ sec.desc }}</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px">
+      <span style="font-size:11px;color:var(--text-3)">{{ sec.count }} item{{ 's' if sec.count != 1 else '' }}</span>
+      {% if sec.latest %}
+        <span style="font-size:11px;color:var(--text-3)">{{ sec.latest }}</span>
+      {% endif %}
+    </div>
+  </a>
+  {% else %}
+  <div style="grid-column:1/-1;text-align:center;padding:48px;color:var(--text-3);font-size:13px">
+    Workspace is empty — skills output will appear here.
+  </div>
+  {% endfor %}
+</div>
+
+<!-- ── Recent files strip ── -->
+{% if recent_files %}
+<div style="background:var(--surface-1);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:20px">
+  <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between">
+    <span style="font-size:12px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.5px">Recent Files</span>
+    <span style="font-size:11px;color:var(--text-3)">{{ recent_files|length }} most recent</span>
+  </div>
+  <div id="recent-list">
+    {% for f in recent_files %}
+    <div class="file-row" data-name="{{ f.name }}" style="display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid var(--border){% if loop.last %};border-bottom:none{% endif %}">
+      <span style="font-size:16px;flex-shrink:0">{{ f.icon }}</span>
+      <span style="flex:1;font-size:13px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+        <a href="/workspace?folder={{ f.folder }}" style="color:var(--text-3);text-decoration:none;font-size:11px">{{ f.folder_label }}</a>
+        <span style="color:var(--text-3)"> / </span>
+        {{ f.name }}
+      </span>
+      <span style="font-size:11px;color:var(--text-3);flex-shrink:0">{{ f.size }}</span>
+      <span style="font-size:11px;color:var(--text-3);flex-shrink:0">{{ f.mtime }}</span>
+      {% if f.downloadable %}
+      <a href="/api/workspace/download/{{ f.path }}" style="font-size:11px;padding:3px 9px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-2);text-decoration:none;flex-shrink:0">↓</a>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% else %}
+<!-- ── FOLDER VIEW: file table ── -->
+<div style="background:var(--surface-1);border:1px solid var(--border);border-radius:10px;overflow:hidden">
+
+  {% if not entries %}
+  <div style="padding:48px;text-align:center;color:var(--text-3);font-size:13px">No files in this folder yet.</div>
+  {% else %}
+
+  <div id="file-table">
+    {% for e in entries %}
+    <div class="file-row" data-name="{{ e.name }}"
+      style="display:grid;grid-template-columns:1fr 80px 90px 90px 80px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--border){% if loop.last %};border-bottom:none{% endif %}">
+
+      <!-- Name -->
+      <div style="display:flex;align-items:center;gap:8px;overflow:hidden">
+        <span style="font-size:16px;flex-shrink:0">{{ e.icon }}</span>
+        <div style="overflow:hidden">
+          {% if e.type == 'dir' %}
+            <a href="/workspace?folder={{ e.href }}" style="color:var(--accent);text-decoration:none;font-size:13px;font-weight:500">{{ e.name }}</a>
+          {% elif e.preview %}
+            <a href="#" onclick="previewFile('{{ e.path }}','{{ e.name }}'); return false"
+              style="color:var(--text-1);text-decoration:none;font-size:13px">{{ e.name }}</a>
+          {% else %}
+            <span style="font-size:13px;color:var(--text-1)">{{ e.name }}</span>
+          {% endif %}
+          {% if e.desc %}
+            <div style="font-size:11px;color:var(--text-3);margin-top:1px">{{ e.desc }}</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Type badge -->
+      <div>
+        <span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:4px;
+          background:{{ e.badge_bg }};color:{{ e.badge_color }}">
+          {{ e.ext or 'folder' }}
+        </span>
+      </div>
+
+      <!-- Size -->
+      <div style="font-size:12px;color:var(--text-3)">{{ e.size }}</div>
+
+      <!-- Modified -->
+      <div style="font-size:12px;color:var(--text-3)">{{ e.mtime }}</div>
+
+      <!-- Action -->
+      <div style="display:flex;gap:6px;align-items:center">
+        {% if e.type == 'dir' %}
+          <a href="/workspace?folder={{ e.href }}"
+            style="font-size:11px;padding:3px 9px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-2);text-decoration:none">Open →</a>
+        {% else %}
+          {% if e.preview %}
+            <button onclick="previewFile('{{ e.path }}','{{ e.name }}')"
+              style="font-size:11px;padding:3px 9px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-2);cursor:pointer">👁 View</button>
+          {% endif %}
+          {% if e.downloadable %}
+            <a href="/api/workspace/download/{{ e.path }}"
+              style="font-size:11px;padding:3px 9px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-2);text-decoration:none">↓ Save</a>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- Column headers (shown above) -->
+  {% endif %}
+</div>
+
+<!-- Header row (sticky would need CSS; keep it simple above table) -->
+<div style="display:grid;grid-template-columns:1fr 80px 90px 90px 80px;padding:7px 16px;font-size:11px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:-10px;margin-top:-284px;pointer-events:none;opacity:0" id="col-headers">
+  <span>Name</span><span>Type</span><span>Size</span><span>Modified</span><span></span>
+</div>
+
+{% endif %}
+
+</div>
+
+<script>
+function filterFiles(q) {
+  q = q.toLowerCase().trim();
+  document.querySelectorAll('.file-row').forEach(row => {
+    const name = (row.dataset.name || '').toLowerCase();
+    row.style.display = (!q || name.includes(q)) ? '' : 'none';
+  });
+}
+
+function previewFile(path, name) {
+  // Delegate to shared preview modal in base.html
+  openPreview('/api/workspace/file/' + path, name);
+}
+</script>
+{% endblock %}

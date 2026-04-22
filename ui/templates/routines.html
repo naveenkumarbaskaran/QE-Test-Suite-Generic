@@ -1,0 +1,854 @@
+{% extends "base.html" %}
+{% block title %}Routines — QE Test Suite{% endblock %}
+{% block page_title %}Routines{% endblock %}
+
+{% block content %}
+<style>
+  /* ── Stats bar ─────────────────────────────────────────────── */
+  .routines-stats {
+    display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap;
+  }
+  .routines-stat {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r); padding: 12px 18px;
+    display: flex; align-items: center; gap: 12px; flex: 1; min-width: 140px;
+  }
+  .routines-stat-icon { font-size: 22px; flex-shrink: 0; }
+  .routines-stat-num { font-size: 22px; font-weight: 700; color: var(--text); line-height: 1; }
+  .routines-stat-label { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+
+  /* ── Page header ───────────────────────────────────────────── */
+  .routines-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 16px; flex-wrap: wrap; gap: 10px;
+  }
+  .routines-filter-bar {
+    display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+  }
+  .filter-chip {
+    padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 500;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--text-2); cursor: pointer; transition: all .15s;
+  }
+  .filter-chip.active, .filter-chip:hover {
+    background: var(--primary-blue); color: #fff; border-color: var(--primary-blue);
+  }
+
+  /* ── Routine card ──────────────────────────────────────────── */
+  .routine-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r); margin-bottom: 10px;
+    transition: border-color .15s, box-shadow .15s;
+    overflow: hidden;
+  }
+  .routine-card:hover { border-color: var(--primary-blue); box-shadow: var(--shadow-sm); }
+  .routine-card.disabled { opacity: .5; }
+  .routine-card.running { border-color: var(--primary-blue); }
+
+  .routine-card-main {
+    display: flex; align-items: flex-start; gap: 14px;
+    padding: 14px 16px;
+  }
+
+  /* Status dot */
+  .routine-status-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    flex-shrink: 0; margin-top: 5px;
+    background: var(--border);
+  }
+  .routine-status-dot.due      { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.15); }
+  .routine-status-dot.done     { background: var(--pass-green); }
+  .routine-status-dot.disabled { background: var(--border); }
+  .routine-status-dot.running  {
+    background: var(--primary-blue);
+    animation: pulse-dot 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(0,112,242,.4); }
+    50%       { box-shadow: 0 0 0 5px rgba(0,112,242,0); }
+  }
+
+  .routine-body { flex: 1; min-width: 0; }
+  .routine-top {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 4px;
+  }
+  .routine-label { font-weight: 600; font-size: 14px; color: var(--text); }
+  .routine-skill { font-size: 11px; color: var(--primary-blue); font-family: monospace;
+                   background: var(--primary-blue-dim); padding: 1px 7px; border-radius: 4px; }
+
+  .routine-row2 {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    font-size: 11px; color: var(--text-3); margin-bottom: 8px;
+  }
+  .schedule-badge {
+    display: inline-flex; align-items: center; gap: 3px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 4px; padding: 1px 6px; font-size: 11px; color: var(--text-2);
+    font-weight: 500;
+  }
+  .streak-badge {
+    display: inline-flex; align-items: center; gap: 3px;
+    background: #fff3cd; color: #92610e; border-radius: 4px; padding: 1px 7px;
+    font-size: 11px; font-weight: 600;
+  }
+  [data-theme="dark"] .streak-badge { background: #2a2000; color: #f0b429; }
+  .streak-badge.zero { background: var(--surface-2); color: var(--text-3); font-weight: 400; }
+
+  /* 7-day heatmap */
+  .heatmap { display: flex; gap: 2px; align-items: center; }
+  .heatmap-day {
+    width: 14px; height: 14px; border-radius: 3px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    cursor: default; position: relative; flex-shrink: 0;
+  }
+  .heatmap-day.ran { background: var(--primary-blue); border-color: var(--primary-blue); opacity: .85; }
+  .heatmap-day.today-ran { opacity: 1; box-shadow: 0 0 0 2px var(--primary-blue); }
+  .heatmap-day:hover::after {
+    content: attr(data-tip);
+    position: absolute; bottom: calc(100% + 4px); left: 50%;
+    transform: translateX(-50%);
+    background: var(--text); color: var(--surface);
+    font-size: 10px; padding: 2px 6px; border-radius: 4px;
+    white-space: nowrap; pointer-events: none; z-index: 10;
+  }
+  .heatmap-label { font-size: 10px; color: var(--text-3); margin-left: 4px; }
+
+  /* Progress bar */
+  .routine-progress {
+    height: 2px; background: var(--primary-blue-dim); border-radius: 1px;
+    overflow: hidden; display: none; margin: 6px 0 0;
+  }
+  .routine-progress.active { display: block; }
+  .routine-progress-fill {
+    height: 100%; width: 30%; background: var(--primary-blue); border-radius: 1px;
+    animation: progress-indeterminate 1.3s ease-in-out infinite;
+  }
+  @keyframes progress-indeterminate {
+    0%   { transform: translateX(-100%); width: 30%; }
+    50%  { width: 60%; }
+    100% { transform: translateX(400%); width: 30%; }
+  }
+  .routine-status-line {
+    font-size: 11px; color: var(--primary-blue); margin-top: 4px; display: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .routine-status-line.active { display: block; }
+
+  /* Actions */
+  .routine-actions {
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: 8px;
+  }
+  .routine-run-btn {
+    font-size: 12px; font-weight: 600; padding: 5px 14px; border-radius: 6px;
+    background: var(--primary-blue); color: #fff; border: none;
+    cursor: pointer; transition: all .15s; white-space: nowrap;
+  }
+  .routine-run-btn:hover:not(:disabled) { background: var(--primary-blue-light); }
+  .routine-run-btn:disabled { opacity: .4; cursor: default; }
+  .routine-run-btn.done-state {
+    background: none; color: var(--text-2); border: 1px solid var(--border);
+    font-weight: 500; pointer-events: auto !important; cursor: pointer !important;
+  }
+  .routine-run-btn.done-state:hover { background: var(--surface-2); color: var(--text); }
+
+  .routine-menu-btn {
+    background: none; border: 1px solid var(--border); border-radius: 6px;
+    padding: 4px 8px; cursor: pointer; color: var(--text-3); font-size: 14px;
+    transition: all .15s;
+  }
+  .routine-menu-btn:hover { background: var(--surface-2); color: var(--text); }
+
+  .toggle-switch { position: relative; width: 34px; height: 20px; flex-shrink: 0; }
+  .toggle-switch input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute; inset: 0; border-radius: 20px;
+    background: var(--border); cursor: pointer; transition: background .2s;
+  }
+  .toggle-slider::after {
+    content: ''; position: absolute;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #fff; left: 3px; top: 3px; transition: transform .2s;
+  }
+  .toggle-switch input:checked + .toggle-slider { background: var(--primary-blue); }
+  .toggle-switch input:checked + .toggle-slider::after { transform: translateX(14px); }
+
+  .report-link {
+    font-size: 11px; color: var(--primary-blue); text-decoration: none;
+    padding: 3px 8px; border: 1px solid var(--border); border-radius: 5px;
+    white-space: nowrap; transition: all .15s;
+  }
+  .report-link:hover { background: var(--primary-blue-dim); border-color: var(--primary-blue); }
+
+  /* ── Inline edit panel ─────────────────────────────────────── */
+  .routine-edit-panel {
+    display: none; border-top: 1px solid var(--border);
+    padding: 12px 16px; background: var(--surface-2);
+    gap: 10px; flex-wrap: wrap; align-items: flex-end;
+  }
+  .routine-edit-panel.open { display: flex; }
+  .edit-field { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 140px; }
+  .edit-field label { font-size: 11px; color: var(--text-3); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
+  .edit-field input, .edit-field select {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 5px; padding: 6px 9px; font-size: 12px;
+    color: var(--text); font-family: inherit; outline: none;
+  }
+  .edit-field input:focus, .edit-field select:focus { border-color: var(--primary-blue); }
+  .edit-actions { display: flex; gap: 6px; align-items: center; }
+
+  /* ── Add routine form ──────────────────────────────────────── */
+  .add-routine-card {
+    border: 1px dashed var(--border); border-radius: var(--r);
+    padding: 16px; margin-top: 16px; background: var(--surface);
+    transition: border-color .15s;
+  }
+  .add-routine-card:hover { border-color: var(--primary-blue); }
+  .add-routine-grid {
+    display: grid; grid-template-columns: 2fr 2fr 1fr 1fr auto; gap: 10px;
+    align-items: end; flex-wrap: wrap;
+  }
+  @media(max-width:800px) { .add-routine-grid { grid-template-columns: 1fr 1fr; } }
+
+  /* ── Empty state ───────────────────────────────────────────── */
+  .routines-empty {
+    text-align: center; padding: 48px 24px; color: var(--text-3);
+  }
+  .routines-empty-icon { font-size: 52px; margin-bottom: 16px; }
+  .sample-routines { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
+  .sample-chip {
+    background: var(--primary-blue-dim); color: var(--primary-blue);
+    border: 1px solid var(--primary-blue); border-radius: 20px;
+    padding: 5px 14px; font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: all .15s;
+  }
+  .sample-chip:hover { background: var(--primary-blue); color: #fff; }
+
+  /* ── Utility ───────────────────────────────────────────────── */
+  .color-due  { color: #d97706; }
+  .color-done { color: var(--pass-green); }
+  .text-mono  { font-family: monospace; }
+</style>
+
+<!-- ── Stats bar ──────────────────────────────────────────────── -->
+{% set total    = routines | length %}
+{% set enabled  = routines | selectattr('enabled') | list | length %}
+{% set due_list = routines | selectattr('due_today') | list %}
+{% set ran_list = routines | rejectattr('due_today') | selectattr('last_run') | list %}
+
+<div class="routines-stats">
+  <div class="routines-stat">
+    <div class="routines-stat-icon">🔄</div>
+    <div>
+      <div class="routines-stat-num">{{ total }}</div>
+      <div class="routines-stat-label">Total routines</div>
+    </div>
+  </div>
+  <div class="routines-stat">
+    <div class="routines-stat-icon">✅</div>
+    <div>
+      <div class="routines-stat-num" id="stat-ran-today" style="color:var(--pass-green)">{{ ran_list | length }}</div>
+      <div class="routines-stat-label">Ran today</div>
+    </div>
+  </div>
+  <div class="routines-stat">
+    <div class="routines-stat-icon">⏰</div>
+    <div>
+      <div class="routines-stat-num color-due" id="stat-due-today">{{ due_list | length }}</div>
+      <div class="routines-stat-label">Due today</div>
+    </div>
+  </div>
+  <div class="routines-stat">
+    <div class="routines-stat-icon">🔥</div>
+    <div>
+      <div class="routines-stat-num" id="best-streak">—</div>
+      <div class="routines-stat-label">Best streak</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Header + filters ──────────────────────────────────────── -->
+<div class="routines-header">
+  <div class="routines-filter-bar">
+    <span class="filter-chip active" data-filter="all" onclick="setFilter('all', this)">All ({{ total }})</span>
+    <span class="filter-chip" id="chip-due" data-filter="due" onclick="setFilter('due', this)">Due today ({{ due_list | length }})</span>
+    <span class="filter-chip" data-filter="done" onclick="setFilter('done', this)">Ran today</span>
+    <span class="filter-chip" data-filter="disabled" onclick="setFilter('disabled', this)">Disabled</span>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <a href="/chat?msg=%2Fmy-routines+--reports" class="btn btn-secondary" style="font-size:12px;padding:5px 12px">
+      📊 Reports
+    </a>
+    <button class="btn btn-primary" id="run-all-btn" onclick="runAllDue()" style="font-size:12px;padding:5px 16px">
+      ▶ Run all due
+    </button>
+  </div>
+</div>
+
+<!-- ── Routine list ───────────────────────────────────────────── -->
+{% if routines %}
+<div id="routine-list">
+{% for r in routines %}
+{% set dot_class = 'disabled' if not r.enabled else ('done' if not r.due_today else 'due') %}
+<div class="routine-card {% if not r.enabled %}disabled{% endif %}"
+     id="card-{{ r.id }}"
+     data-due="{{ 'true' if r.due_today else 'false' }}"
+     data-done="{{ 'true' if (not r.due_today and r.last_run) else 'false' }}"
+     data-enabled="{{ 'true' if r.enabled else 'false' }}">
+
+  <div class="routine-card-main">
+    <!-- Status dot -->
+    <div class="routine-status-dot {{ dot_class }}" id="dot-{{ r.id }}"></div>
+
+    <!-- Body -->
+    <div class="routine-body">
+      <div class="routine-top">
+        <span class="routine-label" id="label-{{ r.id }}">{{ r.label }}</span>
+        <span class="routine-skill">/{{ r.skill }}{% if r.args %} {{ r.args }}{% endif %}</span>
+      </div>
+
+      <div class="routine-row2">
+        <!-- Schedule badge -->
+        <span class="schedule-badge">
+          {% if r.schedule == 'daily' %}📅 Daily
+          {% elif r.schedule == 'weekdays' %}📅 Weekdays
+          {% elif r.schedule == 'weekly' %}📅 Weekly
+          {% else %}📅 {{ r.schedule | capitalize }}{% endif %}
+          {% if r.time %} · {{ r.time | capitalize }}{% endif %}
+        </span>
+
+        <!-- Streak -->
+        <span class="streak-badge {% if r.streak == 0 %}zero{% endif %}">
+          🔥 {{ r.streak }} day streak
+        </span>
+
+        <!-- Run count -->
+        <span>{{ r.run_count or 0 }} total runs</span>
+
+        <!-- Last run -->
+        {% if r.last_run %}
+          <span>Last: {{ r.last_run }}</span>
+        {% else %}
+          <span style="color:var(--warn-orange)">Never run</span>
+        {% endif %}
+      </div>
+
+      <!-- 7-day heatmap -->
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+        <div class="heatmap" id="heatmap-{{ r.id }}">
+          {% for i in range(7) %}
+          {% set ran = r.heatmap_7[i] if r.heatmap_7 else false %}
+          {% set d   = r.heatmap_dates[i] if r.heatmap_dates else '' %}
+          {% set is_today = (d == today) %}
+          <div class="heatmap-day {% if ran %}ran{% endif %} {% if ran and is_today %}today-ran{% endif %}"
+               data-tip="{{ d }}{% if ran %} ✓{% endif %}"></div>
+          {% endfor %}
+        </div>
+        <span class="heatmap-label">7 days</span>
+        <span id="report-link-{{ r.id }}">
+        {% if r.report_exists and r.last_report %}
+        <a class="report-link"
+           data-preview="/api/workspace/file/{{ r.last_report | replace('workspace/', '', 1) }}"
+           data-preview-title="{{ r.label }} — Last report"
+           href="/api/workspace/file/{{ r.last_report | replace('workspace/', '', 1) }}">📄 Last report</a>
+        {% endif %}
+        </span>
+      </div>
+
+      <!-- Progress / status line -->
+      <div class="routine-progress" id="progress-{{ r.id }}"><div class="routine-progress-fill"></div></div>
+      <div class="routine-status-line" id="status-{{ r.id }}"></div>
+    </div>
+
+    <!-- Actions -->
+    <div class="routine-actions">
+      <label class="toggle-switch" title="{% if r.enabled %}Disable{% else %}Enable{% endif %} routine">
+        <input type="checkbox" {% if r.enabled %}checked{% endif %}
+               onchange="toggleRoutine('{{ r.id }}', this.checked)">
+        <span class="toggle-slider"></span>
+      </label>
+
+      <button class="routine-menu-btn" title="Edit" onclick="toggleEdit('{{ r.id }}')">✎</button>
+      <button class="routine-menu-btn" title="Delete"
+              onclick="deleteRoutine('{{ r.id }}', '{{ r.label | replace("'", "") }}')"
+              style="color:var(--fail-red)">✕</button>
+
+      <button class="routine-run-btn {% if not r.due_today and r.last_run %}done-state{% endif %}"
+              id="btn-{{ r.id }}"
+              onclick="runRoutine('{{ r.id }}', '{{ r.label | replace("'", "") }}')"
+              {% if not r.enabled %}disabled{% endif %}>
+        {% if not r.due_today and r.last_run %}↺ Rerun{% else %}▶ Run{% endif %}
+      </button>
+    </div>
+  </div>
+
+  <!-- Inline edit panel -->
+  <div class="routine-edit-panel" id="edit-{{ r.id }}">
+    <div class="edit-field">
+      <label>Label</label>
+      <input type="text" id="edit-label-{{ r.id }}" value="{{ r.label }}">
+    </div>
+    <div class="edit-field">
+      <label>Skill</label>
+      <input type="text" id="edit-skill-{{ r.id }}" value="{{ r.skill }}">
+    </div>
+    <div class="edit-field">
+      <label>Args</label>
+      <input type="text" id="edit-args-{{ r.id }}" value="{{ r.args or '' }}" placeholder="(none)">
+    </div>
+    <div class="edit-field">
+      <label>Schedule</label>
+      <select id="edit-schedule-{{ r.id }}">
+        <option value="daily"    {% if r.schedule == 'daily'    %}selected{% endif %}>Daily</option>
+        <option value="weekdays" {% if r.schedule == 'weekdays' %}selected{% endif %}>Weekdays</option>
+        <option value="weekly"   {% if r.schedule == 'weekly'   %}selected{% endif %}>Weekly</option>
+      </select>
+    </div>
+    <div class="edit-field">
+      <label>Time</label>
+      <select id="edit-time-{{ r.id }}">
+        <option value="morning"   {% if r.time == 'morning'   %}selected{% endif %}>Morning</option>
+        <option value="afternoon" {% if r.time == 'afternoon' %}selected{% endif %}>Afternoon</option>
+        <option value="evening"   {% if r.time == 'evening'   %}selected{% endif %}>Evening</option>
+      </select>
+    </div>
+    <div class="edit-actions">
+      <button class="btn btn-primary btn-sm" onclick="saveEdit('{{ r.id }}')">Save</button>
+      <button class="btn btn-secondary btn-sm" onclick="toggleEdit('{{ r.id }}')">Cancel</button>
+    </div>
+  </div>
+
+</div><!-- /routine-card -->
+{% endfor %}
+</div><!-- /routine-list -->
+
+{% else %}
+<!-- ── Empty state ──────────────────────────────────────────── -->
+<div class="routines-empty">
+  <div class="routines-empty-icon">🔄</div>
+  <div style="font-weight:700;font-size:16px;margin-bottom:8px">No routines yet</div>
+  <div style="font-size:13px;margin-bottom:6px">Routines auto-run skills on a schedule so your daily prep just happens.</div>
+  <div style="font-size:13px;color:var(--text-2);margin-bottom:20px">Add one below, or seed from popular templates:</div>
+  <div class="sample-routines">
+    <span class="sample-chip" onclick="seedRoutine('standup-prep','📋 Standup prep','standup-prep','weekdays','morning')">📋 Standup Prep</span>
+    <span class="sample-chip" onclick="seedRoutine('whats-next','⚡ What\'s next','whats-next','daily','morning')">⚡ What's Next</span>
+    <span class="sample-chip" onclick="seedRoutine('coverage-gap','◼ Coverage gap','coverage-gap','daily','morning')">◼ Coverage Gap</span>
+    <span class="sample-chip" onclick="seedRoutine('quality-status','🎯 Quality status','quality-status','weekdays','morning')">🎯 Quality Status</span>
+    <span class="sample-chip" onclick="seedRoutine('end-of-day','🌙 End of day','end-of-day','weekdays','evening')">🌙 End of Day</span>
+    <span class="sample-chip" onclick="seedRoutine('my-stats','📊 My QE stats','my-stats','weekly','morning')">📊 My Stats</span>
+  </div>
+</div>
+{% endif %}
+
+<!-- ── Add routine ────────────────────────────────────────────── -->
+<div class="add-routine-card">
+  <div style="font-weight:600;font-size:13px;margin-bottom:12px;color:var(--text-2)">+ Add new routine</div>
+  <div class="add-routine-grid">
+    <div>
+      <label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:3px;text-transform:uppercase;letter-spacing:.3px">Label</label>
+      <input id="new-label" type="text" placeholder="e.g. Daily standup prep"
+             style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface);color:var(--text);outline:none"
+             onfocus="this.style.borderColor='var(--primary-blue)'" onblur="this.style.borderColor='var(--border)'">
+    </div>
+    <div style="position:relative">
+      <label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:3px;text-transform:uppercase;letter-spacing:.3px">Skill</label>
+      <input id="new-skill" type="text" placeholder="/standup-prep" autocomplete="off"
+             style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface);color:var(--text);outline:none;box-sizing:border-box"
+             onfocus="this.style.borderColor='var(--primary-blue)';skillAC.attach(this)"
+             oninput="skillAC.filter(this)"
+             onblur="this.style.borderColor='var(--border)'">
+      <div id="skill-ac-list" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface-1,#1e1e32);border:1px solid var(--primary-blue);border-radius:6px;max-height:200px;overflow-y:auto;z-index:200;margin-top:2px;box-shadow:0 8px 24px rgba(0,0,0,.4)"></div>
+    </div>
+    <div>
+      <label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:3px;text-transform:uppercase;letter-spacing:.3px">Schedule</label>
+      <select id="new-schedule"
+              style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface);color:var(--text);outline:none">
+        <option value="daily">Daily</option>
+        <option value="weekdays">Weekdays</option>
+        <option value="weekly">Weekly</option>
+      </select>
+    </div>
+    <div>
+      <label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:3px;text-transform:uppercase;letter-spacing:.3px">Time</label>
+      <select id="new-time"
+              style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface);color:var(--text);outline:none">
+        <option value="morning">Morning</option>
+        <option value="afternoon">Afternoon</option>
+        <option value="evening">Evening</option>
+      </select>
+    </div>
+    <button class="btn btn-primary" onclick="addRoutine()" style="padding:7px 20px;font-size:13px">Add</button>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const TODAY = '{{ today }}';
+
+// ── Skill autocomplete ───────────────────────────────────────────────
+const skillAC = (() => {
+  let _skills = null;   // [{name, description}]
+  let _input  = null;
+  let _list   = document.getElementById('skill-ac-list');
+  let _highlighted = -1;
+
+  async function _load() {
+    if (_skills) return;
+    try {
+      const r = await fetch('/api/skills');
+      _skills = await r.json();
+    } catch { _skills = []; }
+  }
+
+  function _render(items) {
+    _list.innerHTML = '';
+    _highlighted = -1;
+    if (!items.length) { _list.style.display = 'none'; return; }
+    items.forEach((s, i) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:7px 12px;cursor:pointer;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border,#2a2a45)';
+      row.innerHTML = `<span style="font-size:12px;font-family:monospace;color:var(--primary-blue)">/` +
+        s.name + `</span><span style="font-size:11px;color:var(--text-3,#888);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">` + (s.description || '') + `</span>`;
+      row.addEventListener('mousedown', e => { e.preventDefault(); _pick(s, i); });
+      row.addEventListener('mouseover', () => _highlight(i));
+      _list.appendChild(row);
+    });
+    _list.style.display = 'block';
+  }
+
+  function _highlight(idx) {
+    const rows = _list.querySelectorAll('div');
+    rows.forEach((r, i) => r.style.background = i === idx ? 'var(--primary-blue-dim,rgba(99,131,253,.15))' : '');
+    _highlighted = idx;
+  }
+
+  function _pick(s) {
+    if (_input) { _input.value = '/' + s.name; _input.dispatchEvent(new Event('input')); }
+    _list.style.display = 'none';
+  }
+
+  function attach(input) {
+    _input = input;
+    _load();
+    // keyboard nav
+    input.addEventListener('keydown', function(e) {
+      const rows = _list.querySelectorAll('div');
+      if (e.key === 'ArrowDown') { e.preventDefault(); _highlight(Math.min(_highlighted + 1, rows.length - 1)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); _highlight(Math.max(_highlighted - 1, 0)); }
+      else if (e.key === 'Enter' && _highlighted >= 0 && _list.style.display !== 'none') {
+        e.preventDefault(); _pick(_skills.filter(s => s.name.includes(input.value.replace(/^\//,'').toLowerCase()))[_highlighted] || _skills[_highlighted]);
+      }
+      else if (e.key === 'Escape') { _list.style.display = 'none'; }
+    }, { once: false });
+  }
+
+  async function filter(input) {
+    await _load();
+    const q = input.value.replace(/^\//, '').toLowerCase().trim();
+    if (!q) { _list.style.display = 'none'; return; }
+    const hits = _skills.filter(s =>
+      s.name.includes(q) || (s.description || '').toLowerCase().includes(q)
+    ).slice(0, 10);
+    _render(hits);
+  }
+
+  // hide on outside click
+  document.addEventListener('click', e => {
+    if (_list && !_list.contains(e.target) && e.target !== _input) _list.style.display = 'none';
+  });
+
+  return { attach, filter };
+})();
+
+// ── Compute + show best streak ──────────────────────────────────────
+(function () {
+  const cards = document.querySelectorAll('.routine-card');
+  let best = 0;
+  cards.forEach(c => {
+    const badge = c.querySelector('.streak-badge');
+    if (badge) {
+      const n = parseInt(badge.textContent) || 0;
+      if (n > best) best = n;
+    }
+  });
+  const el = document.getElementById('best-streak');
+  if (el) el.textContent = best > 0 ? best + ' 🔥' : '—';
+})();
+
+// ── Filter ──────────────────────────────────────────────────────────
+function setFilter(f, chip) {
+  document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+  chip.classList.add('active');
+  document.querySelectorAll('.routine-card').forEach(card => {
+    const due     = card.dataset.due === 'true';
+    const done    = card.dataset.done === 'true';
+    const enabled = card.dataset.enabled === 'true';
+    let show = f === 'all' ? true
+             : f === 'due'      ? due
+             : f === 'done'     ? done
+             : f === 'disabled' ? !enabled
+             : true;
+    card.style.display = show ? '' : 'none';
+  });
+}
+
+// ── Toggle edit panel ───────────────────────────────────────────────
+function toggleEdit(id) {
+  const p = document.getElementById('edit-' + id);
+  if (!p) return;
+  p.classList.toggle('open');
+}
+
+// ── Save inline edit ────────────────────────────────────────────────
+async function saveEdit(id) {
+  const label    = document.getElementById('edit-label-' + id)?.value.trim();
+  const skill    = document.getElementById('edit-skill-' + id)?.value.trim().replace(/^\//, '');
+  const args     = document.getElementById('edit-args-' + id)?.value.trim();
+  const schedule = document.getElementById('edit-schedule-' + id)?.value;
+  const time     = document.getElementById('edit-time-' + id)?.value;
+  if (!label || !skill) { showToast('Label and skill required', 'error'); return; }
+
+  await fetch('/api/routines/' + id, {
+    method: 'PATCH',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ label, skill, args, schedule, time }),
+  });
+
+  // Update DOM without reload
+  const labelEl = document.getElementById('label-' + id);
+  if (labelEl) labelEl.textContent = label;
+  const panel = document.getElementById('edit-' + id);
+  if (panel) panel.classList.remove('open');
+  showToast('Routine updated', 'success');
+}
+
+// ── Toggle enable/disable ───────────────────────────────────────────
+function toggleRoutine(id, val) {
+  fetch('/api/routines/' + id, {
+    method: 'PATCH',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({enabled: val}),
+  });
+  const card = document.getElementById('card-' + id);
+  const dot  = document.getElementById('dot-' + id);
+  if (card) {
+    card.classList.toggle('disabled', !val);
+    card.dataset.enabled = val ? 'true' : 'false';
+  }
+  if (dot) {
+    dot.className = 'routine-status-dot ' + (val ? (card?.dataset.due === 'true' ? 'due' : 'done') : 'disabled');
+  }
+  const btn = document.getElementById('btn-' + id);
+  if (btn) btn.disabled = !val;
+  showToast('Routine ' + (val ? 'enabled' : 'disabled'), val ? 'success' : 'info');
+}
+
+// ── Delete ──────────────────────────────────────────────────────────
+async function deleteRoutine(id, label) {
+  if (!confirm('Delete routine "' + label + '"?')) return;
+  const r = await fetch('/api/routines/' + id, { method: 'DELETE' });
+  if (r.ok) {
+    const card = document.getElementById('card-' + id);
+    if (card) {
+      card.style.transition = 'opacity .2s, max-height .3s';
+      card.style.opacity = '0';
+      setTimeout(() => { card.style.maxHeight = '0'; card.style.overflow = 'hidden'; }, 200);
+      setTimeout(() => card.remove(), 500);
+    }
+    showToast('Routine deleted', 'info');
+  } else {
+    showToast('Failed to delete', 'error');
+  }
+}
+
+// ── Live counter update ─────────────────────────────────────────────
+function _updateCounters() {
+  const due  = document.querySelectorAll('.routine-card[data-due="true"][data-enabled="true"]').length;
+  const ran  = document.querySelectorAll('.routine-card[data-done="true"]').length;
+  const dueEl  = document.getElementById('stat-due-today');
+  const ranEl  = document.getElementById('stat-ran-today');
+  const chipEl = document.getElementById('chip-due');
+  if (dueEl)  dueEl.textContent  = due;
+  if (ranEl)  ranEl.textContent  = ran;
+  if (chipEl) chipEl.textContent = `Due today (${due})`;
+}
+
+// ── Active SSE registry — close all on page leave ──────────────────
+const _activeSources = new Map(); // id → EventSource
+
+function _updateReportLink(id, reportPath, label) {
+  if (!reportPath) return;
+  const wrap = document.getElementById('report-link-' + id);
+  if (!wrap) return;
+  const apiPath = '/api/workspace/file/' + reportPath.replace('workspace/', '');
+  wrap.innerHTML = `<a class="report-link"
+    data-preview="${apiPath}"
+    data-preview-title="${label} — Last report"
+    href="${apiPath}">📄 Last report</a>`;
+}
+
+window.addEventListener('pagehide', () => _activeSources.forEach(es => es.close()));
+
+// ── Run single routine ──────────────────────────────────────────────
+function runRoutine(id, label) {
+  const btn      = document.getElementById('btn-' + id);
+  const progress = document.getElementById('progress-' + id);
+  const statusEl = document.getElementById('status-' + id);
+  const card     = document.getElementById('card-' + id);
+  const dot      = document.getElementById('dot-' + id);
+
+  if (btn)      { btn.disabled = true; btn.textContent = '…'; }
+  if (progress) progress.classList.add('active');
+  if (statusEl) { statusEl.classList.add('active'); statusEl.textContent = 'Starting…'; }
+  if (card)     card.classList.add('running');
+  if (dot)      dot.className = 'routine-status-dot running';
+
+  const es = new EventSource('/api/routines/' + id + '/run');
+  _activeSources.set(id, es);
+  es.onmessage = (e) => {
+    const d = JSON.parse(e.data);
+    if (d.type === 'status') {
+      if (statusEl) statusEl.textContent = d.text;
+    } else if (d.type === 'done') {
+      es.close(); _activeSources.delete(id);
+      if (progress) progress.classList.remove('active');
+      if (statusEl) statusEl.classList.remove('active');
+      if (card)     { card.classList.remove('running'); card.dataset.due = 'false'; card.dataset.done = 'true'; }
+      if (dot)      dot.className = 'routine-status-dot done';
+      if (btn)      { btn.textContent = '↺ Rerun'; btn.disabled = false; btn.classList.add('done-state'); }
+      _updateCounters();
+      _updateReportLink(id, d.report, label);
+      // Update heatmap — mark today
+      const heatmap = document.getElementById('heatmap-' + id);
+      if (heatmap) {
+        const days = heatmap.querySelectorAll('.heatmap-day');
+        if (days.length) {
+          const last = days[days.length - 1];
+          last.classList.add('ran', 'today-ran');
+          last.dataset.tip = (last.dataset.tip || TODAY) + ' ✓';
+        }
+      }
+      if (typeof pushNotification === 'function') {
+        pushNotification(label + ' complete', d.report ? '📄 Report → ' + d.report : 'Routine finished');
+      } else {
+        showToast('✅ ' + label + ' complete', 'success');
+      }
+      // Signal dashboard refresh
+      localStorage.setItem('eam_test_dash_refresh', Date.now().toString());
+    } else if (d.type === 'error') {
+      es.close(); _activeSources.delete(id);
+      if (progress) progress.classList.remove('active');
+      if (statusEl) statusEl.classList.remove('active');
+      if (card)     card.classList.remove('running');
+      if (dot)      dot.className = 'routine-status-dot due';
+      if (btn)      { btn.textContent = '▶ Run'; btn.disabled = false; }
+      showToast('⚠ ' + label + ' failed', 'error');
+    }
+  };
+  es.onerror = () => {
+    es.close(); _activeSources.delete(id);
+    if (progress) progress.classList.remove('active');
+    if (statusEl) statusEl.classList.remove('active');
+    if (card)     card.classList.remove('running');
+    if (btn)      { btn.textContent = '▶ Run'; btn.disabled = false; }
+  };
+}
+
+// ── Run all due — non-blocking sequential queue ─────────────────────
+function runAllDue() {
+  const btn = document.getElementById('run-all-btn');
+  const dueCards = [...document.querySelectorAll('.routine-card[data-due="true"]')]
+    .filter(c => c.dataset.enabled === 'true' && c.style.display !== 'none');
+  if (!dueCards.length) { showToast('Nothing due today', 'info'); return; }
+
+  btn.disabled = true; btn.textContent = '⏳ Running…';
+  let remaining = dueCards.length;
+
+  function onAllDone() {
+    remaining--;
+    if (remaining <= 0) {
+      btn.disabled = false; btn.textContent = '▶ Run all due';
+      if (typeof pushNotification === 'function') {
+        pushNotification('All routines complete', 'All due routines finished running');
+      } else {
+        showToast('All due routines complete', 'success');
+      }
+      localStorage.setItem('eam_test_dash_refresh', Date.now().toString());
+    }
+  }
+
+  // Run all simultaneously — each tracks its own SSE independently
+  for (const card of dueCards) {
+    const id    = card.id.replace('card-', '');
+    const label = card.querySelector('.routine-label')?.textContent || id;
+    const progress = document.getElementById('progress-' + id);
+    const statusEl = document.getElementById('status-' + id);
+    const cardBtn  = document.getElementById('btn-' + id);
+    const dot      = document.getElementById('dot-' + id);
+    if (progress) progress.classList.add('active');
+    if (statusEl) { statusEl.classList.add('active'); statusEl.textContent = 'Starting…'; }
+    if (cardBtn)  { cardBtn.disabled = true; cardBtn.textContent = '…'; }
+    if (dot)      dot.className = 'routine-status-dot running';
+    card.classList.add('running');
+
+    const es = new EventSource('/api/routines/' + id + '/run');
+    _activeSources.set(id, es);
+    es.onmessage = (e) => {
+      const d = JSON.parse(e.data);
+      if (d.type === 'status' && statusEl) statusEl.textContent = d.text;
+      if (d.type === 'done' || d.type === 'error') {
+        es.close(); _activeSources.delete(id);
+        if (progress) progress.classList.remove('active');
+        if (statusEl) statusEl.classList.remove('active');
+        card.classList.remove('running');
+        if (d.type === 'done') {
+          card.dataset.due = 'false'; card.dataset.done = 'true';
+          if (dot) dot.className = 'routine-status-dot done';
+          if (cardBtn) { cardBtn.textContent = '↺ Rerun'; cardBtn.classList.add('done-state'); cardBtn.disabled = false; }
+          _updateCounters();
+          _updateReportLink(id, d.report, card.querySelector('.routine-label')?.textContent || id);
+          const heatmap = document.getElementById('heatmap-' + id);
+          if (heatmap) {
+            const last = heatmap.querySelectorAll('.heatmap-day');
+            if (last.length) { last[last.length-1].classList.add('ran','today-ran'); }
+          }
+        } else {
+          if (dot) dot.className = 'routine-status-dot due';
+          if (cardBtn) { cardBtn.textContent = '▶ Run'; cardBtn.disabled = false; }
+        }
+        onAllDone();
+      }
+    };
+    es.onerror = () => { es.close(); _activeSources.delete(id); onAllDone(); };
+  }
+}
+
+// ── Add routine ─────────────────────────────────────────────────────
+async function addRoutine(seedData) {
+  const label    = seedData?.label    || document.getElementById('new-label')?.value.trim();
+  const skill    = (seedData?.skill   || document.getElementById('new-skill')?.value.trim()).replace(/^\//, '');
+  const schedule = seedData?.schedule || document.getElementById('new-schedule')?.value || 'daily';
+  const time     = seedData?.time     || document.getElementById('new-time')?.value || 'morning';
+  if (!label || !skill) { showToast('Label and skill are required', 'error'); return; }
+
+  const r = await fetch('/api/routines/__new__', {
+    method: 'PATCH',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ add: { skill, label, schedule, time, enabled: true, args: '' } }),
+  });
+  if (r.ok) {
+    showToast('Routine "' + label + '" added', 'success');
+    setTimeout(() => location.reload(), 500);
+  } else {
+    showToast('Failed to add routine', 'error');
+  }
+}
+
+// ── Seed from template ──────────────────────────────────────────────
+function seedRoutine(id, label, skill, schedule, time) {
+  addRoutine({ label, skill, schedule, time });
+}
+</script>
+{% endblock %}
