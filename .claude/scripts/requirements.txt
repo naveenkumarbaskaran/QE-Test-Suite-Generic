@@ -1,0 +1,12 @@
+# Python dependencies for EAM Test Suite scripts
+# Install with: pip install -r requirements.txt
+# Or via the project venv: ui/.venv/bin/pip install -r requirements.txt
+
+# .claude/scripts — test doc generation and reading
+python-docx>=1.2.0
+
+# .claude/scripts — Excel read/write (catalog export, knowledge import)
+openpyxl>=3.1.0
+
+# .claude/scripts — HTTP requests (SAP OData calls, doc crawling fallback)
+requests>=2.32.0
