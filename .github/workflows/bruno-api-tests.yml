@@ -1,0 +1,73 @@
+name: Bruno API Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workspace/bruno-collections/**'
+      - '.github/workflows/bruno-api-tests.yml'
+  workflow_dispatch:
+    inputs:
+      collection:
+        description: 'Collection name (blank = all)'
+        required: false
+        default: ''
+
+jobs:
+  bruno-tests:
+    runs-on: ubuntu-latest
+    name: Run Bruno API Collections
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Bruno CLI
+        run: npm install -g @usebruno/cli
+
+      - name: Discover collections
+        id: discover
+        run: |
+          if [ -n "${{ github.event.inputs.collection }}" ]; then
+            echo "collections=${{ github.event.inputs.collection }}" >> $GITHUB_OUTPUT
+          else
+            COLS=$(ls workspace/bruno-collections/ 2>/dev/null | tr '\n' ' ')
+            echo "collections=$COLS" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run Bruno collections
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          RESULTS_DIR="workspace/test-results/ci"
+          mkdir -p "$RESULTS_DIR"
+          FAILED=0
+
+          for col in ${{ steps.discover.outputs.collections }}; do
+            COL_PATH="workspace/bruno-collections/$col"
+            if [ -d "$COL_PATH" ]; then
+              echo "▶ Running collection: $col"
+              bru run "$COL_PATH" --env ci --output "$RESULTS_DIR/${col}-results.json" || FAILED=$((FAILED+1))
+            fi
+          done
+
+          if [ $FAILED -gt 0 ]; then
+            echo "❌ $FAILED collection(s) failed"
+            exit 1
+          else
+            echo "✅ All collections passed"
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bruno-results-${{ github.run_number }}
+          path: workspace/test-results/ci/
+          retention-days: 30

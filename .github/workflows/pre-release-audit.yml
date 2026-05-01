@@ -1,0 +1,74 @@
+name: Pre-Release Audit
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, labeled]
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Release version (e.g. v2.4.0)'
+        required: true
+        default: 'v2.4.0'
+
+jobs:
+  pre-release-audit:
+    runs-on: ubuntu-latest
+    name: Audit affected test cases
+    # Only run on PRs labeled 'pre-release' or on manual dispatch
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'pre-release')
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run pre-release audit
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          VERSION="${{ github.event.inputs.release_version || 'next' }}"
+          echo "Running pre-release audit for $VERSION..."
+
+          claude -p \
+            --dangerously-skip-permissions \
+            --model claude-opus-4-6 \
+            --output-format text \
+            "/analysis:pre-release-audit $VERSION" \
+            > audit-report.md 2>&1
+
+          echo "## Pre-Release Audit Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          cat audit-report.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-release-audit-${{ github.run_number }}
+          path: audit-report.md
+          retention-days: 60
+
+      - name: Comment on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('audit-report.md', 'utf8');
+            const body = `## 🔍 Pre-Release Audit\n\n<details><summary>View affected test cases</summary>\n\n${report}\n\n</details>`;
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });

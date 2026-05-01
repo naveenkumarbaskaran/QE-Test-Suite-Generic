@@ -1,0 +1,78 @@
+name: Smoke Test Selection
+
+on:
+  workflow_dispatch:
+    inputs:
+      focus:
+        description: 'Order type or scenario focus (e.g. standard, express, cancellation)'
+        required: false
+        default: ''
+      notify_teams:
+        description: 'Post results to Teams channel? (true/false)'
+        required: false
+        default: 'false'
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    name: Select critical P1 smoke tests
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run smoke test selection
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          FOCUS="${{ github.event.inputs.focus }}"
+          PROMPT="/test-ops:smoke-test${FOCUS:+ $FOCUS}"
+          echo "Running: $PROMPT"
+
+          claude -p \
+            --dangerously-skip-permissions \
+            --model claude-opus-4-6 \
+            --output-format text \
+            "$PROMPT" \
+            > smoke-test-report.md 2>&1
+
+          echo "## 🚀 Smoke Test Selection" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          cat smoke-test-report.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-${{ github.run_number }}
+          path: smoke-test-report.md
+          retention-days: 30
+
+      - name: Coverage gap check
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          claude -p \
+            --dangerously-skip-permissions \
+            --model claude-opus-4-6 \
+            --output-format text \
+            "/catalog:coverage-gap" \
+            > coverage-gap.md 2>&1
+
+          echo "## ◼ Coverage Gap" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          cat coverage-gap.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload coverage gap
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-gap-${{ github.run_number }}
+          path: coverage-gap.md
+          retention-days: 30
