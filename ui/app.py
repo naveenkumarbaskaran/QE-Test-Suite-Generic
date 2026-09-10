@@ -1775,7 +1775,7 @@ async def api_auth_teams():
 
     # Fallback: well-known path
     if not auth_mcp_bin or not auth_mcp_bin.exists():
-        fallback = Path("/Users/owner/Documents/Area/WorkSpace/VScode/MCP/auth-mcp/bin/auth-mcp.js")
+        fallback = Path("/Users/owner/Documents/💻 Workspace/🔌 mcp/MCP/auth-mcp/bin/auth-mcp.js")
         if fallback.exists():
             auth_mcp_bin = fallback
 
